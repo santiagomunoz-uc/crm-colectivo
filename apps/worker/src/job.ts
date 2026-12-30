@@ -1,6 +1,7 @@
 /** Ejecuta un trabajo de `ai_jobs` con el CLI y devuelve lo que hay que guardar. */
+import { AntigravityHub, antigravityHome, runAntigravity, StepRow } from './antigravity';
 import { buildChildEnv } from './child-env';
-import { isHttpPreset, JobKind, WorkerConfig } from './config';
+import { backupConfig, isHttpPreset, JobKind, WorkerConfig } from './config';
 import { parseCliOutput } from './extract';
 import { OpencodeClient, OpencodeRun, runOpencode, RunOpencodeOptions } from './opencode';
 import { buildInvocation } from './presets';
@@ -13,7 +14,10 @@ export interface ClaimedJob {
   input: { system?: unknown; user?: unknown; meta?: unknown } | null;
 }
 
-export type JobOutcome = { status: 'listo'; result: Record<string, unknown> } | { status: 'error'; error: string };
+/** `engine` = preajuste que produjo el resultado (el principal o el de respaldo). Solo para el log: no se guarda en la base. */
+export type JobOutcome =
+  | { status: 'listo'; result: Record<string, unknown>; engine?: string }
+  | { status: 'error'; error: string; engine?: string };
 
 export interface JobDeps {
   config: WorkerConfig;
@@ -21,10 +25,16 @@ export interface JobDeps {
   sourceEnv: NodeJS.ProcessEnv;
   /** Resuelve el ejecutable (inyectable en pruebas). */
   resolve: (command: string) => ResolvedCommand;
+  /** Resuelve el CLI de respaldo (`AI_CLI_RESPALDO`); sin él no hay respaldo aunque esté configurado. */
+  resolveBackup?: ((command: string) => ResolvedCommand) | null;
   run?: (opts: RunOptions) => Promise<RunResult>;
   /** Preajustes HTTP de OpenCode: cliente del servidor (espera a que esté listo). */
   opencode?: () => Promise<OpencodeClient>;
   runOpencode?: (opts: RunOpencodeOptions) => Promise<OpencodeRun>;
+  /** Solo pruebas: sondeo y lectura de la conversación de Antigravity. */
+  antigravityPollMs?: number;
+  antigravityReadSteps?: (dbPath: string) => StepRow[] | null;
+  antigravityFindHub?: (home: string) => AntigravityHub;
   signal?: AbortSignal;
 }
 
@@ -39,69 +49,127 @@ export function sanitize(text: string, secrets: string[] = [], max = 300): strin
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
+export const STOPPED = 'Worker detenido';
+
 export async function executeJob(job: ClaimedJob, deps: JobDeps): Promise<JobOutcome> {
   const system = job.input?.system;
   const user = job.input?.user;
+  const engine = deps.config.cli;
   if (typeof system !== 'string' || typeof user !== 'string' || !user.trim()) {
-    return { status: 'error', error: 'Trabajo sin prompt' };
+    return { status: 'error', error: 'Trabajo sin prompt', engine };
   }
-  if (job.kind !== 'mensaje' && job.kind !== 'busqueda') return { status: 'error', error: 'Tipo de trabajo desconocido' };
+  if (job.kind !== 'mensaje' && job.kind !== 'busqueda') return { status: 'error', error: 'Tipo de trabajo desconocido', engine };
 
+  const primary = await runWith(deps.config, deps.resolve, job.kind, system, user, deps);
+  if (primary.status === 'listo' || primary.error === STOPPED || deps.signal?.aborted) return primary;
+
+  const backup = backupConfig(deps.config);
+  if (!backup || !deps.resolveBackup) return primary;
+  const second = await runWith(backup, deps.resolveBackup, job.kind, system, user, deps);
+  if (second.status === 'listo' || second.error === STOPPED) return second;
   const secrets = [deps.config.supabaseKey, deps.config.supabaseUrl, deps.config.opencodePassword ?? ''];
-  if (isHttpPreset(deps.config.cli)) {
-    if (!deps.opencode) return { status: 'error', error: 'Servidor de OpenCode no configurado' };
+  return {
+    status: 'error',
+    engine: backup.cli,
+    error: sanitize(`${deps.config.cli}: ${sanitize(primary.error, secrets, 140)} · respaldo ${backup.cli}: ${sanitize(second.error, secrets, 140)}`, secrets),
+  };
+}
+
+/** Ejecuta el trabajo con un preajuste concreto (principal o respaldo). */
+export async function runWith(
+  config: WorkerConfig,
+  resolve: (command: string) => ResolvedCommand,
+  kind: JobKind,
+  system: string,
+  user: string,
+  deps: JobDeps,
+): Promise<JobOutcome & { engine: string }> {
+  const engine = config.cli;
+  const err = (error: string) => ({ status: 'error' as const, error, engine });
+  const secrets = [config.supabaseKey, config.supabaseUrl, config.opencodePassword ?? ''];
+
+  if (isHttpPreset(config.cli)) {
+    if (!deps.opencode) return err('Servidor de OpenCode no configurado');
     let client: OpencodeClient;
     try {
       client = await deps.opencode();
     } catch (e) {
-      return { status: 'error', error: sanitize((e as Error).message, secrets) };
+      return err(sanitize((e as Error).message, secrets));
     }
     const out = await (deps.runOpencode ?? runOpencode)({
       client,
-      kind: job.kind,
+      kind,
       system,
       user,
-      timeoutMs: deps.config.timeouts[job.kind],
-      model: deps.config.opencodeModel,
+      timeoutMs: config.timeouts[kind],
+      model: config.opencodeModel,
       signal: deps.signal,
     });
-    if (!out.ok) return { status: 'error', error: sanitize(out.error, secrets) };
+    if (deps.signal?.aborted) return err(STOPPED);
+    if (!out.ok) return err(sanitize(out.error, secrets));
     const parsed = parseCliOutput(out.text);
-    return parsed.ok ? { status: 'listo', result: parsed.value } : { status: 'error', error: parsed.error };
+    return parsed.ok ? { status: 'listo', result: parsed.value, engine } : err(parsed.error);
   }
 
-  const inv = buildInvocation(deps.config, job.kind, system, user);
+  if (config.cli === 'antigravity') {
+    let exe: ResolvedCommand;
+    try {
+      exe = resolve('antigravity');
+    } catch (e) {
+      return err(sanitize((e as Error).message));
+    }
+    const out = await runAntigravity({
+      file: exe.file,
+      prefixArgs: exe.prefixArgs,
+      kind,
+      system,
+      user,
+      model: config.antigravityModel,
+      timeoutMs: config.timeouts[kind],
+      env: buildChildEnv(deps.sourceEnv, config),
+      home: antigravityHome(deps.sourceEnv),
+      run: deps.run ?? runCli,
+      signal: deps.signal,
+      pollMs: deps.antigravityPollMs,
+      readSteps: deps.antigravityReadSteps,
+      findHub: deps.antigravityFindHub,
+    });
+    if (!out.ok) return err(out.aborted ? STOPPED : sanitize(out.error, [...secrets, ...out.secrets]));
+    const parsed = parseCliOutput(out.text);
+    return parsed.ok ? { status: 'listo', result: parsed.value, engine } : err(parsed.error);
+  }
+
+  const inv = buildInvocation(config, kind, system, user);
   let cmd: ResolvedCommand;
   try {
-    cmd = deps.resolve(inv.command);
+    cmd = resolve(inv.command);
   } catch (e) {
-    return { status: 'error', error: sanitize((e as Error).message) };
+    return err(sanitize((e as Error).message));
   }
-  const timeoutMs = deps.config.timeouts[job.kind];
+  const timeoutMs = config.timeouts[kind];
   const res = await (deps.run ?? runCli)({
     file: cmd.file,
     args: [...cmd.prefixArgs, ...inv.args],
     stdin: inv.stdin,
-    env: buildChildEnv(deps.sourceEnv, deps.config),
+    env: buildChildEnv(deps.sourceEnv, config),
     timeoutMs,
     files: inv.files,
     maxBytes: MAX_OUTPUT_BYTES,
     signal: deps.signal,
   });
 
-  if (res.aborted) return { status: 'error', error: 'Worker detenido' };
+  if (res.aborted) return err(STOPPED);
   if (res.spawnError) {
-    return {
-      status: 'error',
-      error: res.spawnError === 'ENOENT' ? `No se encontró el CLI de IA (${deps.config.cli}); revisa la instalación` : `No se pudo iniciar el CLI de IA (${res.spawnError})`,
-    };
+    return err(
+      res.spawnError === 'ENOENT' ? `No se encontró el CLI de IA (${config.cli}); revisa la instalación` : `No se pudo iniciar el CLI de IA (${res.spawnError})`,
+    );
   }
-  if (res.timedOut) return { status: 'error', error: `El CLI de IA tardó más de ${Math.round(timeoutMs / 1000)} s` };
-  if (res.truncated) return { status: 'error', error: 'La salida del CLI de IA superó 2 MB' };
+  if (res.timedOut) return err(`El CLI de IA tardó más de ${Math.round(timeoutMs / 1000)} s`);
+  if (res.truncated) return err('La salida del CLI de IA superó 2 MB');
   if (res.code !== 0) {
     const detail = sanitize(res.stderr || res.stdout, secrets, 200);
-    return { status: 'error', error: sanitize(`El CLI de IA terminó con error (código ${res.code})${detail ? `: ${detail}` : ''}`, secrets) };
+    return err(sanitize(`El CLI de IA terminó con error (código ${res.code})${detail ? `: ${detail}` : ''}`, secrets));
   }
   const parsed = parseCliOutput(res.stdout);
-  return parsed.ok ? { status: 'listo', result: parsed.value } : { status: 'error', error: parsed.error };
+  return parsed.ok ? { status: 'listo', result: parsed.value, engine } : err(parsed.error);
 }

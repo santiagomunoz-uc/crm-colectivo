@@ -118,9 +118,9 @@ describe('OpenCode por HTTP', () => {
       { id: 'j', kind: 'busqueda', input: { system: 'S', user: 'U' } },
       { config, sourceEnv: {}, resolve: () => { throw new Error('no'); }, opencode: async () => client },
     );
-    expect(res).toEqual({ status: 'listo', result: { candidates: [] } });
+    expect(res).toEqual({ status: 'listo', result: { candidates: [] }, engine: 'opencode-server' });
     expect(await executeJob({ id: 'j', kind: 'mensaje', input: { system: 'S', user: 'U' } }, { config, sourceEnv: {}, resolve: () => { throw new Error('no'); }, opencode: async () => { throw new Error('El servidor de OpenCode no responde'); } }))
-      .toEqual({ status: 'error', error: 'El servidor de OpenCode no responde' });
+      .toEqual({ status: 'error', error: 'El servidor de OpenCode no responde', engine: 'opencode-server' });
   });
 
   it('modelos', async () => {

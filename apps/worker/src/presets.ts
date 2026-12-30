@@ -41,9 +41,18 @@ export const GEMINI_ALWAYS_EXCLUDE = [
 ];
 export const GEMINI_WEB_TOOLS = ['google_web_search', 'web_fetch'];
 
+/** Política de Gemini CLI escrita en la carpeta temporal y pasada por bandera (no depende de la confianza de la carpeta). */
+export const GEMINI_POLICY_FILE = '.gemini/crm-politica.toml';
+
 export function geminiArgs(kind: JobKind, model: string | null): string[] {
   // Sin -p: con stdin redirigido Gemini CLI corre sin interfaz y lee el prompt de stdin.
-  const args = ['--output-format', 'json', '--approval-mode', 'default'];
+  // --skip-trust: confía solo en esta sesión en la carpeta temporal vacía que creó el worker (sin él, Gemini CLI ≥ 0.7x
+  // sale con FatalUntrustedWorkspaceError en modo sin interfaz). Las restricciones van por --policy/--admin-policy
+  // (archivo de política con deny), --extensions none y, para versiones viejas, .gemini/settings.json.
+  const args = [
+    '--output-format', 'json', '--approval-mode', 'default', '--skip-trust', '--extensions', 'none',
+    '--policy', GEMINI_POLICY_FILE, '--admin-policy', GEMINI_POLICY_FILE,
+  ];
   if (kind === 'busqueda') args.push('--allowed-tools', GEMINI_WEB_TOOLS.join(','));
   if (model) args.push('-m', model);
   return args;
@@ -63,6 +72,32 @@ export function geminiWorkspaceSettings(kind: JobKind): string {
     null,
     2,
   );
+}
+
+/**
+ * Política TOML del motor de políticas de Gemini CLI: niega todas las herramientas (y todas las de MCP);
+ * en búsqueda permite solo las web. Va en el nivel admin (--admin-policy), por encima de las políticas del usuario.
+ */
+export function geminiPolicy(kind: JobKind): string {
+  const lines = [
+    '# Generado por el worker del CRM para un solo trabajo. Nada de shell, archivos, memoria, extensiones ni MCP.',
+    '[[rule]]',
+    'toolName = "*"',
+    'decision = "deny"',
+    'priority = 900',
+    'denyMessage = "Herramienta no permitida en el worker del CRM"',
+    '',
+    '[[rule]]',
+    'toolName = "*"',
+    'mcpName = "*"',
+    'decision = "deny"',
+    'priority = 990',
+    'denyMessage = "Servidores MCP no permitidos en el worker del CRM"',
+  ];
+  if (kind === 'busqueda') {
+    lines.push('', '[[rule]]', `toolName = [${GEMINI_WEB_TOOLS.map((t) => `"${t}"`).join(', ')}]`, 'decision = "allow"', 'priority = 950');
+  }
+  return `${lines.join('\n')}\n`;
 }
 
 /** opencode lee `opencode.json` de la carpeta del proyecto: se usa para negar shell y edición. */
@@ -98,6 +133,7 @@ export function buildInvocation(config: WorkerConfig, kind: JobKind, system: str
     command = 'gemini';
     args = override ? splitArgs(override) : geminiArgs(kind, config.geminiModel);
     files['.gemini/settings.json'] = geminiWorkspaceSettings(kind);
+    files[GEMINI_POLICY_FILE] = geminiPolicy(kind);
   } else if (config.cli === 'opencode') {
     command = 'opencode';
     args = override ? splitArgs(override) : ['run', ...(config.opencodeModel ? ['-m', config.opencodeModel] : [])];

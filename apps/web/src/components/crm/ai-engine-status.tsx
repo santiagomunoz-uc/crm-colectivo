@@ -10,14 +10,19 @@ export const ENGINE_OFFLINE_TEXT = "El motor de IA está apagado: alguien del co
 
 const ENGINE_LABEL: Record<string, string> = {
   claude: "Claude Code",
+  gemini: "Gemini CLI",
+  antigravity: "Antigravity",
   opencode: "opencode",
+  "opencode-app": "OpenCode Desktop",
+  "opencode-server": "servidor de OpenCode",
   custom: "CLI personalizado",
   api: "Claude API",
 };
 
-/** claude → "Claude Code", opencode → "opencode", custom → "CLI personalizado", api → "Claude API" */
+/** claude → "Claude Code", gemini → "Gemini CLI", claude+gemini (principal + respaldo) → "Claude Code + Gemini CLI", api → "Claude API" */
 export function engineLabel(engine: string | null | undefined): string {
   if (!engine) return "CLI de IA";
+  if (engine.includes("+")) return engine.split("+").map((e) => engineLabel(e.trim())).join(" + ");
   return ENGINE_LABEL[engine] ?? engine;
 }
 

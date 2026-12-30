@@ -43,6 +43,18 @@ describe("<AiEngineStatus />", () => {
     expect(engineLabel("opencode")).toBe("opencode");
     expect(engineLabel("custom")).toBe("CLI personalizado");
     expect(engineLabel("api")).toBe("Claude API");
+    expect(engineLabel("gemini")).toBe("Gemini CLI");
+    expect(engineLabel("antigravity")).toBe("Antigravity");
+    expect(engineLabel("claude+antigravity")).toBe("Claude Code + Antigravity");
+    expect(engineLabel("claude+gemini")).toBe("Claude Code + Gemini CLI");
+    expect(engineLabel("gemini+opencode")).toBe("Gemini CLI + opencode");
+    expect(engineLabel(null)).toBe("CLI de IA");
+  });
+
+  it("worker con respaldo: muestra los dos CLIs", async () => {
+    aiEngine.mockResolvedValue(info({ workers: [{ id: "w-1", engine: "claude+gemini", host: "pc-santiago", last_seen_at: "2026-12-22T14:59:40Z" }] }));
+    await renderStatus();
+    expect(screen.getByTestId("ai-engine-status")).toHaveTextContent("Motor: Claude Code + Gemini CLI en pc-santiago · en línea");
   });
 
   it("en línea: texto discreto con el CLI y el PC del worker más reciente", async () => {

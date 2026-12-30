@@ -96,3 +96,32 @@ describe('bucle del worker', () => {
     expect(db.rpcCalls.length).toBe(polls);
   });
 });
+
+describe('worker con CLI de respaldo', () => {
+  const resolve = () => ({ file: 'x', prefixArgs: [], path: 'x' });
+  const withBackup = loadConfig({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'k', WORKER_ID: 'pc-test', AI_CLI: 'claude', AI_CLI_RESPALDO: 'gemini' });
+
+  it('latido: motor "claude+gemini" solo si el respaldo está activo', async () => {
+    const db = fakeDb([]);
+    await new Worker({ db, config: withBackup, sourceEnv: {}, resolve, resolveBackup: resolve, version: '1', log: silent }).heartbeat();
+    await new Worker({ db, config: withBackup, sourceEnv: {}, resolve, version: '1', log: silent }).heartbeat();
+    const ups = db.calls.filter((c) => c.op === 'upsert');
+    expect(ups.map((c) => c.payload.engine)).toEqual(['claude+gemini', 'claude']);
+    expect(Object.keys(ups[0].payload).sort()).toEqual(['engine', 'host', 'id', 'last_seen_at', 'version']);
+  });
+
+  it('resultado del respaldo: se anota en el log y se guarda igual que siempre (sin columnas nuevas)', async () => {
+    const db = fakeDb([job]);
+    const lines: string[] = [];
+    const w = new Worker({
+      db, config: withBackup, sourceEnv: {}, resolve, resolveBackup: resolve, version: '1',
+      log: { info: (m) => lines.push(m), error: (m) => lines.push(m) },
+      execute: async () => ({ status: 'listo', result: { body: 'x' }, engine: 'gemini' }),
+    });
+    await w.tick();
+    const upd = db.calls.find((c) => c.op === 'update')!;
+    expect(Object.keys(upd.payload).sort()).toEqual(['error', 'finished_at', 'result', 'status']);
+    expect(upd.payload.result).toEqual({ body: 'x' });
+    expect(lines.join('\n')).toMatch(/Trabajo j1: listo con gemini \(respaldo\)/);
+  });
+});

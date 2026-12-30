@@ -20,6 +20,13 @@ async function main() {
   console.log(`[worker] ${config.workerId} · motor ${config.cli} · ${b.cli ? 'ejecutable' : 'servidor'} ${b.target}`);
   if (config.cli === 'claude') console.log(`[worker] Claude Code usa ${config.claudeConfigDir.toLowerCase() === 'sistema' ? 'la sesión normal de Claude Code del PC' : 'la carpeta de sesión ' + config.claudeConfigDir}`);
 
+  if (b.backupCli) console.log(`[worker] respaldo ${config.cliBackup} · ejecutable ${b.backupCli.path} (se usa si el principal falla)`);
+  if (b.backupWarning) console.warn(`[worker] ${b.backupWarning}`);
+
+  if (config.cli === 'antigravity' || (config.cliBackup === 'antigravity' && b.backupCli)) {
+    console.warn('[worker] Antigravity: deja la app abierta. Sus herramientas no se pueden limitar (puede ejecutar comandos en este PC).');
+  }
+
   const opencode = b.opencode(log);
   if (opencode) {
     try {
@@ -38,6 +45,7 @@ async function main() {
     config,
     sourceEnv: b.sourceEnv,
     resolve: b.resolve,
+    resolveBackup: b.resolveBackup,
     opencode: opencode?.client,
     version: b.version,
     log,

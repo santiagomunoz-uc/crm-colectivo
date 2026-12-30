@@ -254,7 +254,8 @@ Selección: `AI_ENGINE=cli|api` en la API; sin `AI_ENGINE` → `api` si hay `ANT
    Un trabajo `pendiente` por más de **3 min** o `en_proceso` por más de **5 min** se marca `vencido` al leerlo:
    `error: "El motor de IA no respondió. Revisa que el worker esté encendido."`.
 4. `GET /api/ai/engine` → `{ engine: 'api'|'cli', online: boolean, workers: [{ id, engine, host, last_seen_at }] }`;
-   `online` = algún worker visto hace < 60 s (con `api` siempre `true` si hay clave).
+   `online` = algún worker visto hace < 60 s (con `api` siempre `true` si hay clave). `workers[].engine` = preajuste del worker o,
+   con CLI de respaldo activo, `principal+respaldo` (p. ej. `claude+gemini`; la web lo muestra "Claude Code + Gemini CLI").
 5. Con motor `api` las rutas siguen respondiendo 200 síncrono como antes (la web maneja ambos casos).
 
 **Salida que se le pide al CLI**: el prompt de usuario termina con la instrucción de responder **solo** un objeto JSON con el esquema
@@ -263,7 +264,21 @@ extrae el **último objeto JSON válido** del texto (o del campo `result` si el 
 
 **Worker** (`apps/worker`, Node + TypeScript, se corre con `npm run worker` en el PC; lee `../api/.env` para `SUPABASE_URL` y
 `SUPABASE_SERVICE_ROLE_KEY`, y su propio `.env` para el motor):
-- `AI_CLI=claude|gemini|opencode|opencode-app|opencode-server|custom` (gemini: `AI_GEMINI_MODEL` opcional; solo herramientas web en búsqueda, ninguna en mensajes), `AI_CLI_COMMAND` (solo `custom`; el prompt llega por stdin), `WORKER_ID` (def. nombre del equipo).
+- `AI_CLI=claude|antigravity|gemini|opencode|opencode-app|opencode-server|custom` (gemini: `AI_GEMINI_MODEL` opcional; solo herramientas web en búsqueda, ninguna en mensajes), `AI_CLI_COMMAND` (solo `custom`; el prompt llega por stdin), `WORKER_ID` (def. nombre del equipo).
+- `AI_CLI_RESPALDO=claude|gemini|opencode|antigravity` (opcional, distinto de `AI_CLI`; otro valor → error al arrancar): si el principal falla
+  (no encontrado, código ≠ 0, tiempo agotado, salida ilegible o > 2 MB) y no es "Worker detenido", el trabajo se reintenta **una vez**
+  con el respaldo y sus argumentos por defecto (sin `AI_CLI_PATH`/`AI_CLI_ARGS_*`). Si fallan los dos, `error` menciona ambos.
+  Si el respaldo no se encuentra al arrancar, aviso y sin respaldo. Qué CLI respondió queda solo en el log del worker (no se guarda).
+- Preajuste `gemini`: `--skip-trust` (confía solo en la carpeta temporal vacía, en esa sesión; sin interfaz, una carpeta no
+  confiable hace salir a Gemini CLI ≥ 0.7x), restricciones por bandera con un archivo de política (`--policy`/`--admin-policy`: deny a
+  todas las herramientas y a MCP; en búsqueda allow solo `google_web_search`/`web_fetch`), `--extensions none`, más
+  `.gemini/settings.json` para versiones viejas. Gemini CLI ya no acepta cuentas personales de Google: solo `GEMINI_API_KEY` o Google Cloud.
+- Preajuste `antigravity` (cuenta personal de Google; requiere la app de escritorio **abierta**): `language_server.exe agentapi
+  new-conversation --model=<AI_ANTIGRAVITY_MODEL, def. flash> --title="CRM · mensaje|búsqueda" <prompt>` (prompt > 30 000 caracteres →
+  error) con `ANTIGRAVITY_LS_ADDRESS`/`ANTIGRAVITY_CSRF_TOKEN` del `hub_<puerto>.json` vivo (el token nunca se registra). La
+  respuesta se lee en solo lectura del SQLite de la conversación (último paso `PLANNER_RESPONSE` terminado, estable en dos sondeos
+  cada 1,5 s) y pasa por la misma extracción de JSON. **Riesgo aceptado**: agentapi no permite limitar herramientas
+  (`commandExecutionPolicy: eager`); solo se le pide por escrito no ejecutar comandos ni tocar archivos.
 - Preajuste `claude`: `claude -p --output-format json` con herramientas **solo** de lectura web para búsqueda
   (`WebSearch`, `WebFetch`) y **ninguna** para mensajes; nunca Bash/Edit/Write ni MCP. Preajuste `opencode`: `opencode run` con
   el prompt por stdin. Ambos se pueden ajustar con `AI_CLI_ARGS_MENSAJE` / `AI_CLI_ARGS_BUSQUEDA`.

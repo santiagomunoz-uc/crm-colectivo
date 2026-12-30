@@ -26,6 +26,12 @@ export interface Boot {
   target: string;
   version: string;
   resolve: (command: string) => ResolvedCommand;
+  /** CLI de respaldo resuelto (`AI_CLI_RESPALDO`); null si no hay o no se encontró. */
+  backupCli: ResolvedCommand | null;
+  /** Aviso en español si el respaldo está configurado pero no se encontró. */
+  backupWarning: string | null;
+  /** Resolver del respaldo para executeJob; null = sin respaldo activo. */
+  resolveBackup: ((command: string) => ResolvedCommand) | null;
   /** Motor HTTP de OpenCode (arranca la app o se conecta al servidor); null si no aplica. */
   opencode: (log?: { info(m: string): void; error(m: string): void }) => OpencodeEngine | null;
 }
@@ -55,7 +61,18 @@ export function boot(opts: { requireDb: boolean }): Boot {
     cli = resolveCli(config.cli, name, config.cli === 'custom' ? null : config.cliPath, { env: sourceEnv });
     target = cli.path;
   }
-  if (config.cli === 'claude' && !usesSystemClaudeProfile(config.claudeConfigDir)) mkdirSync(config.claudeConfigDir, { recursive: true });
+  let backupCli: ResolvedCommand | null = null;
+  let backupWarning: string | null = null;
+  if (config.cliBackup) {
+    try {
+      backupCli = resolveCli(config.cliBackup, config.cliBackup, null, { env: sourceEnv });
+    } catch (e) {
+      const why = e instanceof Error ? e.message : 'no se encontró';
+      backupWarning = `Aviso: no se encontró el CLI de respaldo ${config.cliBackup} (${why}); el worker sigue sin respaldo.`;
+    }
+  }
+  const usesClaude = config.cli === 'claude' || (config.cliBackup === 'claude' && !!backupCli);
+  if (usesClaude && !usesSystemClaudeProfile(config.claudeConfigDir)) mkdirSync(config.claudeConfigDir, { recursive: true });
 
   const resolver = () => {
     if (!cli) throw new Error('Este preajuste no ejecuta un CLI');
@@ -86,7 +103,8 @@ export function boot(opts: { requireDb: boolean }): Boot {
     return null;
   };
 
-  return { config, sourceEnv, cli, opencodeApp, target, version, resolve: resolver, opencode };
+  const resolveBackup = backupCli ? () => backupCli! : null;
+  return { config, sourceEnv, cli, opencodeApp, target, version, resolve: resolver, backupCli, backupWarning, resolveBackup, opencode };
 }
 
 /** Sale con un mensaje en español (sin trazas ni valores de variables). */

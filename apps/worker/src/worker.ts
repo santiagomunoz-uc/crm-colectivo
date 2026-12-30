@@ -1,5 +1,6 @@
 /** Bucle del worker: latido en `ai_workers`, sondeo con `claim_ai_job`, un trabajo a la vez. */
 import { hostname } from 'node:os';
+import { engineName } from './config';
 import { ClaimedJob, executeJob, JobDeps, JobOutcome } from './job';
 
 /** Lo mínimo del cliente de supabase-js que usa el worker. */
@@ -44,12 +45,17 @@ export class Worker {
     return this.stopCtrl.signal.aborted;
   }
 
+  /** Motor que se informa: el preajuste y, si hay respaldo activo, "principal+respaldo". */
+  get engine(): string {
+    return engineName(this.opts.config, !!this.opts.resolveBackup);
+  }
+
   async heartbeat(): Promise<void> {
     try {
       const res = await this.opts.db.from('ai_workers').upsert(
         {
           id: this.opts.config.workerId,
-          engine: this.opts.config.cli,
+          engine: this.engine,
           host: hostname(),
           version: this.opts.version,
           last_seen_at: new Date().toISOString(),
@@ -78,13 +84,14 @@ export class Worker {
     try {
       outcome = await (this.opts.execute ?? executeJob)(job, { ...this.opts, signal: this.jobCtrl.signal });
     } catch {
-      outcome = { status: 'error', error: 'Error interno del worker' };
+      outcome = { status: 'error', error: 'Error interno del worker', engine: this.opts.config.cli };
     } finally {
       this.jobCtrl = null;
     }
-    if (this.stopping && outcome.status === 'error') outcome = { status: 'error', error: 'Worker detenido' };
+    if (this.stopping && outcome.status === 'error') outcome = { status: 'error', error: 'Worker detenido', engine: outcome.engine };
     await this.save(job.id, outcome);
-    this.log.info(`Trabajo ${job.id}: ${outcome.status}${outcome.status === 'error' ? ` (${outcome.error})` : ''}`);
+    const via = outcome.engine && outcome.engine !== this.opts.config.cli ? ` con ${outcome.engine} (respaldo)` : '';
+    this.log.info(`Trabajo ${job.id}: ${outcome.status}${via}${outcome.status === 'error' ? ` (${outcome.error})` : ''}`);
     return true;
   }
 

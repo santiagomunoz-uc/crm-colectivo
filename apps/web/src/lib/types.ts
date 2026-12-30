@@ -431,7 +431,7 @@ export interface AiJob<T = unknown> {
 
 export interface AiWorker {
   id: string;
-  /** claude | opencode | custom */
+  /** claude | antigravity | gemini | opencode | custom, o "principal+respaldo" (p. ej. claude+gemini) */
   engine: string;
   host: string | null;
   last_seen_at: Timestamp | null;

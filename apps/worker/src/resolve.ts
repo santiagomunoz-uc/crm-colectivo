@@ -155,20 +155,31 @@ export function toCommand(path: string, opts: ResolveOptions): ResolvedCommand {
   return { file: path, prefixArgs: [], path };
 }
 
-const HOW_TO: Record<'claude' | 'gemini' | 'opencode' | 'custom', string> = {
+/** Antigravity: el "language server" de la app de escritorio trae la orden `agentapi` (no hay CLI aparte). */
+export function antigravityCandidates(env: NodeJS.ProcessEnv): string[] {
+  const out: string[] = [];
+  if (env.LOCALAPPDATA) out.push(join(env.LOCALAPPDATA, 'Programs', 'antigravity', 'resources', 'bin', 'language_server.exe'));
+  return out.filter(isFile);
+}
+
+const HOW_TO: Record<'claude' | 'gemini' | 'opencode' | 'antigravity' | 'custom', string> = {
   claude:
     'No se encontró Claude Code. Instálalo (npm i -g @anthropic-ai/claude-code) o pon en AI_CLI_PATH la ruta absoluta a claude.exe ' +
     '(apps/worker/.env).',
   gemini:
     'No se encontró Gemini CLI (Antigravity no lo trae). Instálalo con "npm i -g @google/gemini-cli" y corre "gemini" una vez para ' +
-    'iniciar sesión, o pon en AI_CLI_PATH la ruta absoluta a gemini.cmd (apps/worker/.env).',
+    'iniciar sesión, o pon en AI_CLI_PATH la ruta absoluta a gemini.cmd (apps/worker/.env). Con una cuenta personal de Google ' +
+    'usa AI_CLI=antigravity.',
+  antigravity:
+    'No se encontró Antigravity. Instala la app de escritorio (https://antigravity.google) o pon en AI_CLI_PATH la ruta absoluta a ' +
+    'resources\\bin\\language_server.exe de la app (apps/worker/.env).',
   opencode:
     'No se encontró el CLI de opencode (la app de escritorio no lo trae). Instálalo con "npm i -g opencode-ai" o pon en AI_CLI_PATH ' +
     'la ruta absoluta a opencode.exe (apps/worker/.env). Con solo la app de escritorio usa AI_CLI=opencode-app.',
   custom: 'No se encontró el comando de AI_CLI_COMMAND. Usa una ruta absoluta o revisa el PATH.',
 };
 
-const howTo = (p: CliPreset) => (p === 'claude' || p === 'gemini' || p === 'opencode' ? HOW_TO[p] : HOW_TO.custom);
+const howTo = (p: CliPreset) => (p === 'claude' || p === 'gemini' || p === 'opencode' || p === 'antigravity' ? HOW_TO[p] : HOW_TO.custom);
 
 /**
  * Orden: `AI_CLI_PATH` → el nombre en PATH → rutas conocidas (Windows). Lanza `CliNotFoundError` con la ayuda en español.
@@ -182,6 +193,12 @@ export function resolveCli(preset: CliPreset, name: string, cliPath: string | nu
   if (isAbsolute(name)) {
     if (!isFile(name)) throw new CliNotFoundError(howTo(preset));
     return toCommand(name, opts);
+  }
+  // En el PATH "antigravity" es el lanzador del editor, no el servidor con agentapi: solo la ruta de instalación.
+  if (preset === 'antigravity') {
+    const found = antigravityCandidates(opts.env)[0];
+    if (found) return toCommand(found, opts);
+    throw new CliNotFoundError(howTo(preset));
   }
   const onPath = findOnPath(name, opts.env, platform);
   if (onPath) return toCommand(onPath, opts);

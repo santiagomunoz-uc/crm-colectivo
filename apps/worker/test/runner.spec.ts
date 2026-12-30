@@ -85,11 +85,11 @@ describe('executeJob', () => {
 
   it('listo: extrae el JSON del sobre', async () => {
     const out = await executeJob(job(), deps('envelope'));
-    expect(out).toEqual({ status: 'listo', result: { subject: null, body: `recibí ${'<instrucciones_del_sistema>\nS\n</instrucciones_del_sistema>\n\nU\n'.length} caracteres`, missing: [], args: [] } });
+    expect(out).toEqual({ status: 'listo', result: { subject: null, body: `recibí ${'<instrucciones_del_sistema>\nS\n</instrucciones_del_sistema>\n\nU\n'.length} caracteres`, missing: [], args: [] }, engine: 'custom' });
   });
 
   it('listo con texto plano y llaves en cadenas', async () => {
-    expect(await executeJob(job(), deps('plain'))).toEqual({ status: 'listo', result: { candidates: [{ name: 'A {x}' }] } });
+    expect(await executeJob(job(), deps('plain'))).toEqual({ status: 'listo', result: { candidates: [{ name: 'A {x}' }] }, engine: 'custom' });
   });
 
   it('errores cortos en español, sin secretos', async () => {
@@ -100,13 +100,13 @@ describe('executeJob', () => {
       expect(fail.error).not.toContain('sk-abcdefghijklmnop');
       expect(fail.error.length).toBeLessThanOrEqual(300);
     }
-    expect(await executeJob(job(), deps('sleep'))).toEqual({ status: 'error', error: 'El CLI de IA tardó más de 2 s' });
-    expect(await executeJob(job(), deps('huge'))).toEqual({ status: 'error', error: 'La salida del CLI de IA superó 2 MB' });
-    expect(await executeJob(job(), deps('other'))).toEqual({ status: 'listo', result: {} });
-    expect(await executeJob(job({ system: 'S' }), deps('envelope'))).toEqual({ status: 'error', error: 'Trabajo sin prompt' });
+    expect(await executeJob(job(), deps('sleep'))).toEqual({ status: 'error', error: 'El CLI de IA tardó más de 2 s', engine: 'custom' });
+    expect(await executeJob(job(), deps('huge'))).toEqual({ status: 'error', error: 'La salida del CLI de IA superó 2 MB', engine: 'custom' });
+    expect(await executeJob(job(), deps('other'))).toEqual({ status: 'listo', result: {}, engine: 'custom' });
+    expect(await executeJob(job({ system: 'S' }), deps('envelope'))).toEqual({ status: 'error', error: 'Trabajo sin prompt', engine: 'custom' });
     expect(
       await executeJob(job(), deps('x', { resolve: () => { throw new Error('No se encontró el CLI'); } })),
-    ).toEqual({ status: 'error', error: 'No se encontró el CLI' });
+    ).toEqual({ status: 'error', error: 'No se encontró el CLI', engine: 'custom' });
   });
 
   it('sanitize oculta claves conocidas, JWT y sk-…', () => {

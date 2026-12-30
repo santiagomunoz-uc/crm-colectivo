@@ -9,6 +9,8 @@ Se elige el motor con `AI_CLI` en `apps/worker/.env`:
 | `AI_CLI` | Qué usa |
 |---|---|
 | `claude` | Claude Code (CLI), una ejecución por trabajo |
+| `antigravity` | **La app Antigravity** abierta (cuenta personal de Google), una conversación por trabajo |
+| `gemini` | Gemini CLI con `GEMINI_API_KEY` o una cuenta de Google Cloud / empresa (no con cuenta personal) |
 | `opencode-app` | **La app OpenCode Desktop** (sin CLI): el worker arranca el servidor que trae la app, sin ventana |
 | `opencode` | El CLI `opencode` (`npm i -g opencode-ai`) |
 | `opencode-server` | Un `opencode serve` que ya esté corriendo (URL + contraseña) |
@@ -63,23 +65,65 @@ Confirma que aparecen `-p/--print`, `--output-format`, `--max-turns`, `--allowed
 prompt de sistema, p. ej. `AI_CLI_ARGS_MENSAJE=-p --output-format json --append-system-prompt "{system}"`). Si tu versión no tiene
 `--append-system-prompt`, pon `AI_CLI_SYSTEM_MODE=stdin` y el sistema irá antepuesto al prompt.
 
-## 2a-bis. Gemini CLI (`AI_CLI=gemini`) — la opción de Google (Antigravity no sirve)
+## 2a-bis. Antigravity (`AI_CLI=antigravity`) — cuenta personal de Google
 
-Antigravity es un editor con ventana y no tiene un modo que reciba un prompt y devuelva texto, así que el worker no puede usarlo.
-Gemini CLI sí, y usa la misma cuenta de Google.
+Google ya **no deja iniciar sesión en Gemini CLI con una cuenta personal** ("This client is no longer supported for Gemini Code
+Assist for individuals ... migrate to the Antigravity suite"). Con cuenta personal se usa la **app de escritorio Antigravity**.
+
+1. Instala Antigravity (https://antigravity.google), ábrela e inicia sesión con tu cuenta **personal** o la del colectivo.
+   **Debe quedar abierta** mientras el worker trabaje.
+2. En `apps/worker/.env`: `AI_CLI=antigravity` (o `AI_CLI_RESPALDO=antigravity`); opcional `AI_ANTIGRAVITY_MODEL=flash_lite|flash|pro`
+   (por defecto `flash`).
+3. `npm run check` → `principal (antigravity) OK`.
+
+Cómo funciona (no es un CLI documentado; puede romperse con una actualización de la app):
+- Ejecutable: `%LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe` (o `AI_CLI_PATH`), con la orden
+  `agentapi new-conversation --model=<modelo> --title="CRM · mensaje|búsqueda" <prompt>`. El prompt va en la línea de comandos:
+  más de 30 000 caracteres → error.
+- Conexión con la app: el worker lee `%USERPROFILE%\.gemini\antigravity\daemon\hub_<puerto>.json` (el de proceso vivo) y pasa
+  `ANTIGRAVITY_LS_ADDRESS` y `ANTIGRAVITY_CSRF_TOKEN` solo a ese proceso. El token nunca se imprime ni se guarda. Sin la app abierta:
+  "Abre Antigravity en este PC".
+- La respuesta no se imprime: el worker lee en **solo lectura** `%USERPROFILE%\.gemini\antigravity\conversations\<id>.db`
+  (SQLite; necesita Node 22.5+) cada 1,5 s y toma el texto del último paso `PLANNER_RESPONSE` cuando la conversación terminó
+  (ningún paso en curso y el mismo resultado en dos lecturas seguidas), hasta 120 s (mensaje) o 300 s (búsqueda).
+- Cada trabajo queda como una conversación más en la app.
+
+> **Riesgo aceptado**: `agentapi` no permite limitar herramientas. La conversación queda con `commandExecutionPolicy: eager`:
+> el agente de Antigravity **puede ejecutar comandos en el PC sin pedir permiso**, y una página web con instrucciones escondidas
+> (en una búsqueda) podría intentar que lo haga. El worker solo le pide por escrito que no ejecute comandos, no toque archivos y
+> responda solo el JSON. Úsalo en un PC sin información sensible abierta y revisa de vez en cuando las conversaciones "CRM ·".
+
+## 2a-ter. Gemini CLI (`AI_CLI=gemini`) — con clave de API o cuenta de Google Cloud
 
 1. Instálalo: `npm i -g @google/gemini-cli`
-2. Corre `gemini` una vez en una terminal y elige **Iniciar sesión con Google** con tu cuenta **personal** o la del colectivo
-   (o define `GEMINI_API_KEY` en tu entorno). Escribe `/quit` al terminar.
+2. Define `GEMINI_API_KEY` en tu entorno, o inicia sesión con una cuenta de **Google Cloud / empresa** y define
+   `GOOGLE_CLOUD_PROJECT`. Con cuenta **personal** ya no funciona: usa `AI_CLI=antigravity`.
 3. En `apps/worker/.env`: `AI_CLI=gemini` (opcional: `AI_GEMINI_MODEL=gemini-2.5-flash`).
 4. `npm run check`
 
-Qué hace el worker: `gemini --output-format json --approval-mode default` con el prompt por stdin, en una carpeta vacía con
-`.gemini/settings.json` que excluye shell, archivos, memoria y servidores MCP. En mensajes no hay herramientas; en búsquedas solo
-`google_web_search` y `web_fetch` (`--allowed-tools`). Nunca se usa `--yolo`.
+Qué hace el worker: `gemini --output-format json --approval-mode default --skip-trust --extensions none --policy <política>
+--admin-policy <política>` con el prompt por stdin, en una carpeta temporal vacía. Nunca se usa `--yolo`.
 
-**Sin verificar en este PC** (Gemini CLI no está instalado): los nombres exactos de opciones y herramientas pueden cambiar entre
-versiones. Revísalos con `gemini --help`; todo se puede sobrescribir con `AI_CLI_ARGS_MENSAJE` / `AI_CLI_ARGS_BUSQUEDA`.
+- **Confianza de carpeta** (Gemini CLI 0.7x+ la trae activada): sin interfaz, una carpeta no confiable hace que el CLI salga con
+  `FatalUntrustedWorkspaceError` y además no lee su `.gemini/settings.json`. `--skip-trust` confía **solo en esa sesión** y solo
+  en la carpeta temporal vacía que creó el worker; no se guarda nada en `~/.gemini/trustedFolders.json`.
+- **Restricciones por bandera**, sin depender de esa confianza: el worker escribe `.gemini/crm-politica.toml` (motor de políticas)
+  y lo pasa con `--policy` y `--admin-policy` (nivel admin: gana a las políticas del usuario). Niega **todas** las herramientas y
+  todas las de MCP; en búsquedas permite solo `google_web_search` y `web_fetch`. `--extensions none` no carga extensiones.
+- Para versiones viejas sigue escribiendo `.gemini/settings.json` con `tools.exclude` y `mcpServers: {}`.
+
+Probado con las opciones de Gemini CLI 0.74.1 (`gemini --help` y su documentación), sin llamar al modelo. Si una versión cambia
+las opciones, todo se puede sobrescribir con `AI_CLI_ARGS_MENSAJE` / `AI_CLI_ARGS_BUSQUEDA`.
+
+## 2a-quater. CLI de respaldo (`AI_CLI_RESPALDO`)
+
+- `AI_CLI_RESPALDO=claude|gemini|opencode|antigravity` (distinto de `AI_CLI`): si el principal falla (no se encuentra, termina con error,
+  se pasa del tiempo, la salida es ilegible o supera 2 MB) el trabajo se reintenta **una vez** con el respaldo, con **sus argumentos
+  por defecto** (no usa `AI_CLI_PATH` ni `AI_CLI_ARGS_*`; Gemini conserva su política y su `settings.json`). No se reintenta si el
+  worker se está deteniendo. Si fallan los dos, el error menciona ambos. Si al arrancar no se encuentra el respaldo, el worker avisa
+  y sigue sin él. El latido informa el motor como `claude+gemini` y el CRM lo muestra como "Claude Code + Gemini CLI"; qué CLI
+  respondió cada trabajo queda en el log del worker.
+  `npm run check` prueba el principal y luego el respaldo, y dice cuál funciona.
 
 ## 2b. OpenCode Desktop (`AI_CLI=opencode-app`) — recomendado si solo tienes la app
 
