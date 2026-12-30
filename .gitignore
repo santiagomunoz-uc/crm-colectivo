@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+.vercel/
+.env
+.env.local
+*.log
+*.local.json
+*.local.txt
+
+# local tooling and data kept out of the public repo
+.claude/
+__pycache__/
+*.pyc
+supabase/seed.sql
