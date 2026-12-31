@@ -2,7 +2,7 @@
 import { AntigravityHub, antigravityHome, runAntigravity, StepRow } from './antigravity';
 import { buildChildEnv } from './child-env';
 import { backupConfig, CliPreset, isHttpPreset, JOB_BUDGET_MS, JobKind, WorkerConfig } from './config';
-import { attemptTimeout, Engine } from './engines';
+import { applyPreference, attemptTimeout, Engine } from './engines';
 import { parseCliOutput } from './extract';
 import { OpencodeClient, OpencodeRun, runOpencode, RunOpencodeOptions } from './opencode';
 import { buildInvocation } from './presets';
@@ -34,6 +34,9 @@ export interface JobDeps {
   runOpencode?: (opts: RunOpencodeOptions) => Promise<OpencodeRun>;
   /** Modo automático: motores a probar, en orden, para cada tipo de trabajo. Sin esto: principal y respaldo. */
   chain?: (kind: JobKind) => Engine[];
+  /** Modo automático: todos los motores detectados en el PC (para la preferencia del usuario). */
+  detected?: Engine[];
+  log?: { info(msg: string): void };
   /** Solo pruebas: reloj y tiempo total por tipo de trabajo. */
   now?: () => number;
   budgetMs?: Partial<Record<JobKind, number>>;
@@ -67,6 +70,11 @@ export function defaultChain(deps: JobDeps): Engine[] {
   return chain;
 }
 
+const metaEngine = (job: ClaimedJob): unknown => {
+  const meta = job.input?.meta;
+  return meta && typeof meta === 'object' ? (meta as { engine?: unknown }).engine : undefined;
+};
+
 /** Menos de esto restante: no se empieza otro intento. */
 export const MIN_ATTEMPT_MS = 5_000;
 
@@ -80,7 +88,13 @@ export async function executeJob(job: ClaimedJob, deps: JobDeps): Promise<JobOut
   if (job.kind !== 'mensaje' && job.kind !== 'busqueda') return { status: 'error', error: 'Tipo de trabajo desconocido', engine };
   const kind = job.kind;
 
-  const chain = deps.chain ? deps.chain(kind) : defaultChain(deps);
+  let chain = deps.chain ? deps.chain(kind) : defaultChain(deps);
+  // Preferencia del integrante (`meta.engine`): solo en modo automático; con un AI_CLI fijo se ignora.
+  if (deps.config.cli === 'auto' && deps.chain) {
+    const pref = applyPreference(chain, deps.detected ?? chain, metaEngine(job));
+    chain = pref.chain;
+    if (pref.note) deps.log?.info(`Trabajo ${job.id} (${kind}): ${pref.note}`);
+  }
   if (!chain.length) return { status: 'error', error: 'No hay ningún motor de IA disponible en este PC', engine };
 
   const now = deps.now ?? Date.now;

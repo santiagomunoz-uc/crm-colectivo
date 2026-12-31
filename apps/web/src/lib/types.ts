@@ -438,6 +438,15 @@ export interface AiWorker {
 }
 
 /** GET /api/ai/engine */
+/** Motor de IA que cada integrante prefiere (GET/PUT /api/me/ai-engines). 'auto' = el orden del worker. */
+export const AI_ENGINE_CHOICES = ["auto", "claude", "opencode", "gemini", "antigravity"] as const;
+export type AiEngineChoice = (typeof AI_ENGINE_CHOICES)[number];
+
+export interface AiEnginePrefs {
+  busqueda: AiEngineChoice;
+  mensaje: AiEngineChoice;
+}
+
 export interface AiEngineInfo {
   engine: AiEngine;
   online: boolean;

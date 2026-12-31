@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { AiEngineStatus } from "@/components/crm/ai-engine-status";
+import { PreferredEngineLink } from "@/components/crm/ai-engine-prefs";
 import { Field, SelectField, toOptions } from "@/components/crm/field";
 import { mutate } from "@/hooks/use-api";
 import { useCurrentMember } from "@/hooks/use-catalogs";
@@ -215,6 +216,7 @@ export function AiMessage({
   return (
     <div className="space-y-3">
       <AiEngineStatus active={active} />
+      <PreferredEngineLink kind="mensaje" active={active} />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Field label="Paso">
           <SelectField value={step} onChange={(v) => setStep(v as MessageStep)} options={toOptions(MESSAGE_STEP_LABEL, MESSAGE_STEPS)} />

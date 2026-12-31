@@ -174,6 +174,10 @@ export class FakeSupabase {
             ? { data: { user }, error: null }
             : { data: { user: null }, error: { message: 'invalid JWT', status: 401 } };
         },
+        // Preferencias (user_metadata): en estas pruebas nadie tiene ninguna guardada.
+        admin: {
+          getUserById: async (id: string) => ({ data: { user: { id, user_metadata: {} } }, error: null }),
+        },
       },
     };
   }

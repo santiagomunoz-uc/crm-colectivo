@@ -4,10 +4,12 @@ import { AccountsModule } from './accounts/accounts.module';
 import { AiModule } from './ai/ai.module';
 import { ActivitiesModule } from './activities/activities.module';
 import { AuthModule } from './auth/auth.module';
+import { CronModule } from './cron/cron.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { HealthController } from './health/health.controller';
 import { MembersModule } from './members/members.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { PreferencesModule } from './preferences/preferences.module';
 import { ProjectsModule } from './projects/projects.module';
 import { ProspectingModule } from './prospecting/prospecting.module';
 import { RegistroModule } from './registro/registro.module';
@@ -21,6 +23,7 @@ import { TemplatesModule } from './templates/templates.module';
     SupabaseModule,
     AuthModule,
     MembersModule,
+    PreferencesModule,
     ServiceLinesModule,
     TemplatesModule,
     AccountsModule,
@@ -31,6 +34,7 @@ import { TemplatesModule } from './templates/templates.module';
     RegistroModule,
     AiModule,
     NotificationsModule,
+    CronModule,
   ],
   controllers: [HealthController],
 })

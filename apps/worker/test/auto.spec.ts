@@ -1,5 +1,5 @@
 import { DEFAULT_ORDER, JOB_BUDGET_MS, loadConfig, parseOrder, presetConfig } from '../src/config';
-import { attemptTimeout, chainFor, detectEngines, DetectDeps, Engine, enginesLabel, geminiUsable } from '../src/engines';
+import { applyPreference, attemptTimeout, chainFor, detectEngines, DetectDeps, Engine, enginesLabel, geminiUsable } from '../src/engines';
 import { executeJob, JobDeps } from '../src/job';
 import { RunOptions, RunResult } from '../src/runner';
 import { Worker } from '../src/worker';
@@ -187,5 +187,48 @@ describe('executeJob en modo automático', () => {
     const w = new Worker({ db, config: auto(), sourceEnv: {}, resolve: () => cmd('x'), version: '1', engineLabel: 'claude+opencode-app+antigravity', log: { info: () => undefined, error: () => undefined } });
     await w.heartbeat();
     expect(calls[0].engine).toBe('claude+opencode-app+antigravity');
+  });
+});
+
+describe('preferencia del usuario (meta.engine)', () => {
+  const e = (preset: any): Engine => ({ preset, config: presetConfig(auto(), preset), resolve: () => cmd(preset), target: preset });
+  const claude = e('claude');
+  const app = e('opencode-app');
+  const ag = e('antigravity');
+  const detected = [claude, app, ag];
+  const jobWith = (engine: unknown) => ({ id: 'j9', kind: 'busqueda' as const, input: { system: 'S', user: 'U', meta: { engine } } });
+
+  it('applyPreference: el elegido va primero y el resto sigue el orden sin repetirlo', () => {
+    expect(applyPreference([claude, app, ag], detected, 'antigravity')).toEqual({ chain: [ag, claude, app], note: 'preferencia del usuario: antigravity' });
+    // "opencode" usa la app si no hay CLI; también si no estaba en el orden de ese tipo.
+    expect(applyPreference([claude], detected, 'opencode').chain).toEqual([app, claude]);
+  });
+
+  it('applyPreference: no detectado → orden normal con aviso; valor desconocido o vacío → sin cambios ni aviso', () => {
+    const r = applyPreference([claude, ag], detected, 'gemini');
+    expect(r.chain).toEqual([claude, ag]);
+    expect(r.note).toMatch(/gemini \(no está disponible en este PC/);
+    for (const v of [undefined, null, 'auto', 'rm -rf', 3]) expect(applyPreference([claude, ag], detected, v)).toEqual({ chain: [claude, ag], note: null });
+  });
+
+  it('executeJob en automático prueba primero el preferido y lo registra en el log', async () => {
+    const files: string[] = [];
+    const info = jest.fn();
+    const run = jest.fn(async (o: RunOptions) => (files.push(o.file), ok('{"candidates":[]}')));
+    const d: JobDeps = { config: auto(), sourceEnv: {}, resolve: () => cmd('x'), run, chain: () => [e('gemini'), claude], detected, log: { info }, now: () => 0 };
+    await executeJob(jobWith('claude'), d);
+    expect(files).toEqual(['/bin/claude']);
+    expect(info).toHaveBeenCalledWith('Trabajo j9 (busqueda): preferencia del usuario: claude');
+  });
+
+  it('con un AI_CLI fijo se ignora meta.engine', async () => {
+    const files: string[] = [];
+    const info = jest.fn();
+    const run = jest.fn(async (o: RunOptions) => (files.push(o.file), ok('{"candidates":[]}')));
+    const fixed = loadConfig({ ...base, AI_CLI: 'claude' });
+    const d: JobDeps = { config: fixed, sourceEnv: {}, resolve: () => cmd('claude'), run, chain: () => [claude], detected: [claude, e('gemini')], log: { info } };
+    await executeJob(jobWith('gemini'), d);
+    expect(files).toEqual(['/bin/claude']);
+    expect(info).not.toHaveBeenCalled();
   });
 });

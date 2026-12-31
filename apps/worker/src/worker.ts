@@ -84,7 +84,7 @@ export class Worker {
     this.jobCtrl = new AbortController();
     let outcome: JobOutcome;
     try {
-      outcome = await (this.opts.execute ?? executeJob)(job, { ...this.opts, signal: this.jobCtrl.signal });
+      outcome = await (this.opts.execute ?? executeJob)(job, { ...this.opts, log: this.log, signal: this.jobCtrl.signal });
     } catch {
       outcome = { status: 'error', error: 'Error interno del worker', engine: this.opts.config.cli };
     } finally {

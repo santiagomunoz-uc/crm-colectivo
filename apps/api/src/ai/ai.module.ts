@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../auth/current-user.decorator';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PreferencesModule } from '../preferences/preferences.module';
 import { ANTHROPIC_CLIENT } from './ai.constants';
 import { GenerateMessageDto } from './ai.dto';
 import { AiService } from './ai.service';
@@ -41,7 +42,7 @@ export class AiController {
 }
 
 @Module({
-  imports: [NotificationsModule],
+  imports: [NotificationsModule, PreferencesModule],
   controllers: [AiController],
   providers: [
     AiService,

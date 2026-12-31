@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { BriefcaseBusiness, FileText, LayoutDashboard, LogOut, Menu, Radar, Target, Users, X } from "lucide-react";
+import { BriefcaseBusiness, FileText, LayoutDashboard, LogOut, Menu, Radar, Settings, Target, Users, X } from "lucide-react";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { MemberAvatar } from "@/components/crm/member-avatar";
@@ -84,6 +84,17 @@ function UserBox() {
           size="icon-sm"
           variant="ghost"
           className="text-white/70 hover:bg-navy-light hover:text-white focus-visible:ring-sidebar-ring focus-visible:ring-offset-navy"
+          render={<Link href="/cuenta" />}
+          nativeButton={false}
+          title="Mi cuenta"
+          aria-label="Mi cuenta"
+        >
+          <Settings />
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="text-white/70 hover:bg-navy-light hover:text-white focus-visible:ring-sidebar-ring focus-visible:ring-offset-navy"
           onClick={logout}
           title="Cerrar sesión"
           aria-label="Cerrar sesión"
@@ -99,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const current = NAV.find((n) => isActive(pathname, n.href));
+  const current = NAV.find((n) => isActive(pathname, n.href)) ?? (isActive(pathname, "/cuenta") ? { label: "Mi cuenta" } : undefined);
   const go = useCallback((link: string) => router.push(link), [router]);
   // Un solo sondeo para las dos campanas (barra lateral en escritorio, encabezado en celular).
   const notifications = useNotifications(go);

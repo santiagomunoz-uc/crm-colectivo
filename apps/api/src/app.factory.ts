@@ -31,7 +31,7 @@ export function configureApp(app: INestApplication): INestApplication {
   app.enableCors({
     origin: origins.length ? origins : false,
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type'],
   });
   if (!origins.length) new Logger('Bootstrap').warn('WEB_ORIGIN vacío: CORS deshabilitado para navegadores');

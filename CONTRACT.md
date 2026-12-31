@@ -43,7 +43,7 @@ crm-colectivo/
 - CORS: la API acepta el origen de `WEB_ORIGIN` (lista separada por comas).
 
 ### Variables de entorno
-API (`apps/api/.env`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, `PORT=4000`.
+API (`apps/api/.env`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, `PORT=4000`, `CRON_SECRET` (revisión automática de prospectos).
 Web (`apps/web/.env.local`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_API_URL` (ej. `http://localhost:4000`).
 
 ### Despliegue (dos proyectos de Vercel desde el mismo repo)
@@ -81,6 +81,9 @@ Web (`apps/web/.env.local`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_A
 | PATCH / DELETE | `/api/tasks/:id` | |
 | POST | `/api/projects/:id/time-entries` | `{ member_id, hours, worked_on?, note? }` |
 | DELETE | `/api/time-entries/:id` | |
+| POST | `/api/cron/prospect-health` | pública para el guard de integrantes, pero exige `Authorization: Bearer <CRON_SECRET>` (comparado en tiempo constante); sin `CRON_SECRET` → 503, mal → 401. Ver "Revisión automática de prospectos" |
+| GET | `/api/me/ai-engines` | motor de IA preferido del integrante: `{ busqueda, mensaje }`, cada uno `auto` (def.) \| `claude` \| `opencode` \| `gemini` \| `antigravity`. Usuario de Auth inexistente → 404 |
+| PUT | `/api/me/ai-engines` | mismo cuerpo, parcial (`{ mensaje: 'claude' }`); otro valor → 400; devuelve la preferencia completa. Fallo de Supabase Auth → 503 |
 
 Formas calculadas:
 ```ts
@@ -171,6 +174,24 @@ Alemania → formulario o carta; correo sin permiso previo restringido · Españ
 permiso · Irlanda, Países Bajos, Portugal, Reino Unido → correo general uno por uno; identificarse y ofrecer la baja ·
 Estados Unidos → teléfono y correo; identificarse, dirección postal y baja. Aviso: "Guía comercial, no asesoría legal".
 
+### Revisión automática de prospectos (cada 30 min, sin tablas nuevas)
+
+GitHub Actions (`.github/workflows/revisar-prospectos.yml`, `*/30 * * * *` + manual, sin permisos de token) llama a
+`POST /api/cron/prospect-health`. Solo toca cuentas con `status='frio'`; con señal **definitiva** las pasa a `descartado` por el mismo
+camino que el cambio de estado manual (`AccountsService.changeStatus`: actividad `cambio_estado` con `member_id` null y nota
+`Revisión automática: <motivo>`), y antes confirma que la cuenta sigue en frío. Las activas o dudosas no se escriben.
+- `proyecto_abierto` en Freelancer.com: API pública `/api/projects/0.1/projects/<id>/` (id numérico de `platform_url`; sin id → sin dato);
+  `result.status` closed / frozen / deleted o 404 → inactivo.
+- `proyecto_abierto` en Workana: GET de `platform_url`; 404/410, redirección final al listado `/jobs` o texto "ya no está disponible"
+  (es/pt/en) → inactivo. 403 de Cloudflare es lo normal desde servidores: sin dato.
+- Otras plataformas: solo 404/410.
+- `empresa` con `website`: NXDOMAIN (`ENOTFOUND`) o 404/410 en la portada → se repite ~20 s después en la misma corrida y solo se
+  descarta si falla igual. Empresas sin sitio: se omiten.
+- Siempre **sin dato** (nunca descarta): 403, 429, 5xx, tiempo agotado (8 s por petición), errores de red, páginas de desafío.
+- Concurrencia 6, User-Agent `CRM-Colectivo-revision/1.0`, todo en < 90 s (la función de Vercel tiene 120 s); si no queda tiempo para
+  la segunda prueba, la empresa queda sin dato.
+- Respuesta: `{ revisados, descartados: [{ id, name, motivo }], sin_dato, duracion_ms }` (`revisados` no cuenta las omitidas).
+
 ## Plantillas editables y generador de mensajes con IA
 
 **Plantillas** (`message_templates`, sin cambio de esquema): `language` ∈ `es|en|de`; `audience` ∈ `proyecto_abierto|taller|software|general`.
@@ -257,6 +278,11 @@ Selección: `AI_ENGINE=cli|api` en la API; sin `AI_ENGINE` → `api` si hay `ANT
    `online` = algún worker visto hace < 60 s (con `api` siempre `true` si hay clave). `workers[].engine` = preajuste del worker o,
    con CLI de respaldo activo, `principal+respaldo` (p. ej. `claude+gemini`; la web lo muestra "Claude Code + Gemini CLI").
 5. Con motor `api` las rutas siguen respondiendo 200 síncrono como antes (la web maneja ambos casos).
+6. **Motor preferido por integrante** (sin tablas nuevas): se guarda en `user_metadata.ai_engines = { busqueda, mensaje }` de su usuario
+   de Supabase Auth (la API lo escribe con la service role: lee el metadata actual y lo mezcla, nunca borra otras claves). Al encolar,
+   la API lee la preferencia del tipo de trabajo (una llamada) y, si no es `auto`, agrega `input.meta.engine` (p. ej. `"antigravity"`).
+   Si no se puede leer, encola sin ella (aviso en el log) y la petición no falla. En la web: tarjeta "Motor de IA" en **Mi cuenta**
+   (`/cuenta`) y "Motor preferido: X · Cambiar" junto al estado del motor cuando no es Automático.
 
 **Salida que se le pide al CLI**: el prompt de usuario termina con la instrucción de responder **solo** un objeto JSON con el esquema
 del caso (mensaje: `{subject, body, missing}`; búsqueda: `{candidates:[…]}` con los campos de `reportar_candidatos`). El worker
@@ -271,6 +297,9 @@ extrae el **último objeto JSON válido** del texto (o del campo `result` si el 
   que el respaldo), nunca después de "Worker detenido". Cada motor con sus argumentos por defecto. Varios errores → resumen
   `motor: error · motor: error` (≤ 300 caracteres). Latido `engine` = los motores en uso en orden (p. ej. `claude+opencode-app+antigravity`).
   `AI_CLI_RESPALDO` con `auto` → error al arrancar.
+  **Preferencia del usuario**: si `input.meta.engine` es un motor conocido y está entre los detectados en ese PC, se prueba **primero**
+  (`opencode` = CLI o, si no, la app) y luego el orden normal del tipo sin repetirlo; si no está en ese PC, se usa el orden normal.
+  Log: `preferencia del usuario: X`. Con un `AI_CLI` fijo, `meta.engine` se ignora.
 - **Tiempo por trabajo** (todos los modos): total **7 min** búsqueda / **3 min** mensaje sumando intentos; cada intento usa
   min(su tiempo: búsqueda 300 s, mensaje 120 s; lo que queda); Antigravity en búsqueda usa todo lo que queda; con < 5 s no se empieza
   otro. La web espera hasta 12 min (3 pendiente + 8 en proceso + margen).

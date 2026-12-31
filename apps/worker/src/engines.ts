@@ -94,6 +94,23 @@ export function chainFor(engines: Engine[], order: AutoPreset[]): Engine[] {
   return out;
 }
 
+/** Motores que un integrante puede elegir en el CRM (`input.meta.engine` del trabajo). */
+export const USER_ENGINES = ['claude', 'opencode', 'gemini', 'antigravity'] as const;
+export type UserEngine = (typeof USER_ENGINES)[number];
+
+export const isUserEngine = (v: unknown): v is UserEngine => typeof v === 'string' && (USER_ENGINES as readonly string[]).includes(v);
+
+/**
+ * Preferencia del usuario (modo automático): si su motor está entre los detectados, va primero y luego el orden normal sin él.
+ * `note` es la línea para el log (o null si no hay preferencia válida).
+ */
+export function applyPreference(chain: Engine[], detected: Engine[], preference: unknown): { chain: Engine[]; note: string | null } {
+  if (!isUserEngine(preference)) return { chain, note: null };
+  const [pick] = chainFor(detected, [preference]);
+  if (!pick) return { chain, note: `preferencia del usuario: ${preference} (no está disponible en este PC; se usa el orden automático)` };
+  return { chain: [pick, ...chain.filter((e) => e !== pick)], note: `preferencia del usuario: ${preference}` };
+}
+
 /** Nombre para el latido: los motores en uso, en orden (p. ej. "claude+opencode-app+antigravity"). */
 export function enginesLabel(chains: Engine[][]): string {
   const seen: string[] = [];

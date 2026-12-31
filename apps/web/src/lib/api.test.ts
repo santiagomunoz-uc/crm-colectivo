@@ -441,3 +441,25 @@ describe("notificaciones", () => {
     expect([lastCall()[1].method, lastCall()[0]]).toEqual(["POST", "http://api.test/api/notifications/read-all"]);
   });
 });
+
+describe("preferencia de motor de IA", () => {
+  it("GET /me/ai-engines y PUT con el cuerpo parcial", async () => {
+    const client = createApi(async () => "t");
+    fetchMock.mockResolvedValueOnce(respond(200, { busqueda: "auto", mensaje: "claude" }));
+    await expect(client.aiEnginePrefs()).resolves.toEqual({ busqueda: "auto", mensaje: "claude" });
+    expect(lastCall()[0]).toBe("http://api.test/api/me/ai-engines");
+    expect(lastCall()[1].method).toBe("GET");
+
+    fetchMock.mockResolvedValueOnce(respond(200, { busqueda: "antigravity", mensaje: "claude" }));
+    await expect(client.updateAiEnginePrefs({ busqueda: "antigravity" })).resolves.toEqual({ busqueda: "antigravity", mensaje: "claude" });
+    const [url, init] = lastCall();
+    expect(url).toBe("http://api.test/api/me/ai-engines");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({ busqueda: "antigravity" });
+  });
+
+  it("un 400 de validación llega como ApiError", async () => {
+    fetchMock.mockResolvedValueOnce(respond(400, { message: ["busqueda must be one of the following values"] }));
+    await expect(createApi(async () => "t").updateAiEnginePrefs({ busqueda: "auto" })).rejects.toBeInstanceOf(ApiError);
+  });
+});

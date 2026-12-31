@@ -58,6 +58,7 @@ async function main() {
     resolveBackup: b.resolveBackup,
     opencode: set.primaryHttp?.client,
     chain: set.chain,
+    detected: set.all,
     engineLabel: set.label,
     version: b.version,
     log,

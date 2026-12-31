@@ -5,6 +5,7 @@ import { toHttpError, unwrap } from '../../common/db';
 import { CONTACT_CHANNELS, ContactChannel, MESSAGE_LANGUAGES, MessageLanguage, OUTREACH_STEPS, OutreachStep } from '../../common/enums';
 import { InjectSupabase } from '../../supabase/supabase.module';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { PreferencesService } from '../../preferences/preferences.service';
 import { SEARCH_DAILY_LIMIT } from '../../prospecting/search/search.constants';
 import { countSearchesToday, loadExistingAccounts } from '../../prospecting/search/search.data';
 import { SEARCH_DEFAULT_RESULTS } from '../../prospecting/search/search.dto';
@@ -83,9 +84,11 @@ export class AiJobsService {
     @Inject(AI_ENGINE) private readonly engine: AiEngine,
     @Inject(ANTHROPIC_CLIENT) private readonly client: Anthropic | null,
     private readonly notifications: NotificationsService,
+    private readonly preferences: PreferencesService,
   ) {}
 
   async enqueue(kind: AiJobKind, memberId: string | undefined, authUserId: string | undefined, input: AiJobInput): Promise<EnqueuedJob> {
+    const engine = await this.preferredEngine(kind, authUserId);
     const row = unwrap<{ id: string }>(
       await this.db
         .from('ai_jobs')
@@ -93,7 +96,7 @@ export class AiJobsService {
           kind,
           status: 'pendiente',
           member_id: memberId ?? null,
-          input: { ...input, meta: { ...input.meta, auth_user_id: authUserId ?? null } },
+          input: { ...input, meta: { ...input.meta, auth_user_id: authUserId ?? null, ...(engine ? { engine } : {}) } },
         })
         .select('id')
         .single(),
@@ -153,6 +156,18 @@ export class AiJobsService {
   }
 
   // ───────────── Interno ─────────────
+
+  /** Motor elegido por el integrante para este tipo de trabajo (null = automático). Si no se puede leer, se encola sin él. */
+  private async preferredEngine(kind: AiJobKind, authUserId: string | undefined): Promise<string | null> {
+    if (!authUserId) return null;
+    try {
+      const prefs = await this.preferences.getAiEngines(authUserId);
+      return prefs[kind] === 'auto' ? null : prefs[kind];
+    } catch {
+      this.logger.warn(`No se pudo leer la preferencia de motor (${kind}); se encola en automático`);
+      return null;
+    }
+  }
 
   private isOwner(job: AiJobRow, memberId: string | undefined, authUserId: string | undefined): boolean {
     if (job.member_id) return job.member_id === memberId;

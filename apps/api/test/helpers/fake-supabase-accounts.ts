@@ -118,6 +118,12 @@ export class FakeSupabase {
   createUserCalls: any[] = [];
   deleteUserCalls: string[] = [];
   createUserResult: ((args: any) => Result) | null = null;
+  /** user_metadata por id de usuario de Auth (admin.getUserById / updateUserById). */
+  userMetadata = new Map<string, Record<string, unknown>>();
+  updateUserCalls: { id: string; attrs: any }[] = [];
+  /** Si se definen, getUserById / updateUserById devuelven este error (o lanzan si es Error). */
+  getUserByIdError: { message: string; status?: number } | Error | null = null;
+  updateUserError: { message: string; status?: number } | null = null;
 
   auth = {
     getUser: async (token: string) => {
@@ -132,6 +138,19 @@ export class FakeSupabase {
         this.createUserCalls.push(args);
         if (this.createUserResult) return this.createUserResult(args);
         return { data: { user: { id: `auth-${randomUUID()}`, email: args.email } }, error: null };
+      },
+      getUserById: async (id: string) => {
+        if (this.getUserByIdError instanceof Error) throw this.getUserByIdError;
+        if (this.getUserByIdError) return { data: { user: null }, error: this.getUserByIdError };
+        const known = [...this.authUsers.values()].find((u) => u?.id === id);
+        if (!known && !this.userMetadata.has(id)) return { data: { user: null }, error: { message: 'User not found', status: 404 } };
+        return { data: { user: { id, email: known?.email, user_metadata: structuredClone(this.userMetadata.get(id) ?? {}) } }, error: null };
+      },
+      updateUserById: async (id: string, attrs: any) => {
+        this.updateUserCalls.push({ id, attrs: structuredClone(attrs) });
+        if (this.updateUserError) return { data: { user: null }, error: this.updateUserError };
+        if (attrs.user_metadata) this.userMetadata.set(id, structuredClone(attrs.user_metadata));
+        return { data: { user: { id, user_metadata: this.userMetadata.get(id) ?? {} } }, error: null };
       },
       deleteUser: async (id: string) => {
         this.deleteUserCalls.push(id);

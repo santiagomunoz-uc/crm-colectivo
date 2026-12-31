@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { AiEngineStatus } from "@/components/crm/ai-engine-status";
+import { PreferredEngineLink } from "@/components/crm/ai-engine-prefs";
 import { Field, SelectField, toOptions } from "@/components/crm/field";
 import { DuplicateItem } from "@/components/crm/qualification";
 import { EmptyState } from "@/components/crm/states";
@@ -264,6 +265,7 @@ export function BuscarTab({ active = true }: { active?: boolean } = {}) {
         </CardHeader>
         <CardContent className="space-y-3">
           <AiEngineStatus active={active} />
+          <PreferredEngineLink kind="busqueda" active={active} />
           <form
             noValidate
             onSubmit={(e) => {

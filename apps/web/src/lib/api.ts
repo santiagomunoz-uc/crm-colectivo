@@ -20,6 +20,7 @@ import type {
   SearchQuota,
   ActivityInput,
   AiEngineInfo,
+  AiEnginePrefs,
   AiJob,
   AiJobProgress,
   AiJobQueued,
@@ -299,6 +300,9 @@ export function createApi(getToken: TokenGetter) {
     /** Motor de IA activo y workers vistos (GET /api/ai/engine) */
     aiEngine: () => get<AiEngineInfo>("/ai/engine"),
     aiJob: <T = unknown>(id: string) => get<AiJob<T>>(`/ai/jobs/${encodeURIComponent(id)}`),
+    /** Motor de IA preferido del integrante (se guarda en su usuario de Supabase Auth). */
+    aiEnginePrefs: () => get<AiEnginePrefs>("/me/ai-engines"),
+    updateAiEnginePrefs: (body: Partial<AiEnginePrefs>) => request<AiEnginePrefs>("PUT", "/me/ai-engines", { body }),
 
     // Notificaciones (solo las del integrante autenticado)
     notifications: (q?: { unread?: boolean; limit?: number }) => get<NotificationsResponse>("/notifications", q),

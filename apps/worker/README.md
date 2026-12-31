@@ -43,6 +43,11 @@ los motores detectados (p. ej. "Claude Code + OpenCode + Antigravity") y el log 
 `npm run check` prueba todos los detectados y muestra una tabla. Con un `AI_CLI` fijo todo funciona como antes (y `AI_CLI_RESPALDO`
 es un orden de dos).
 
+**Preferencia de cada integrante**: en el CRM, *Mi cuenta → Motor de IA*, cada uno elige el motor para buscar y para redactar
+(por defecto Automático). El trabajo llega con ese motor (`meta.engine`) y el worker lo prueba **primero** si está detectado en este
+PC; después sigue el orden normal sin repetirlo. Si ese motor no está aquí, se usa el orden normal. El log lo muestra:
+`Trabajo … (busqueda): preferencia del usuario: antigravity`. Con un `AI_CLI` fijo la preferencia se ignora.
+
 ## 1. Requisitos
 
 - Node 20 o superior.
