@@ -11,7 +11,10 @@
     "worker": "node dist/index.js",
     "start": "npm run build && node dist/index.js",
     "check": "node dist/check.js",
-    "login:claude": "node dist/login-claude.js"
+    "login:claude": "node dist/login-claude.js",
+    "inicio:instalar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/inicio-windows.ps1 instalar",
+    "inicio:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/inicio-windows.ps1 quitar",
+    "inicio:estado": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/inicio-windows.ps1 estado"
   },
   "engines": {
     "node": ">=20"

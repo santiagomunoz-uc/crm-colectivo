@@ -224,6 +224,23 @@ Muestra el ejecutable (o el servidor de OpenCode) elegido y queda en línea. **D
 (Ctrl+C para detenerlo; el trabajo en curso queda en error "Worker detenido"). En el CRM, Prospección/Plantillas muestran
 **"motor en línea"** cuando el worker latió hace menos de 60 s (`GET /api/ai/engine`).
 
+## 3-bis. Encenderlo solo al iniciar Windows
+
+Para no tener que abrir una terminal cada día:
+
+```powershell
+npm run build
+npm run inicio:instalar
+```
+
+Crea la tarea programada **CRM Colectivo - Worker IA**: arranca el worker sin ventana cada vez que inicias sesión, lo reinicia a los 30 s si se cae y escribe en `apps/worker/logs/worker.log` (se rota a los 5 MB).
+
+- `npm run inicio:estado`: si la tarea está corriendo y las últimas líneas del registro.
+- `npm run inicio:quitar`: la detiene, cierra el worker y la borra.
+- Después de actualizar el código: `npm run build` y `npm run inicio:quitar`, luego `npm run inicio:instalar`.
+- No abras además `npm run worker` en una terminal: serían dos workers con el mismo nombre.
+- Solo funciona mientras el PC esté prendido y con tu sesión iniciada; Antigravity sigue necesitando la app abierta.
+
 ## Cómo trabaja
 
 - Latido en `ai_workers` cada 20 s; sondeo cada 3 s; un trabajo a la vez.
