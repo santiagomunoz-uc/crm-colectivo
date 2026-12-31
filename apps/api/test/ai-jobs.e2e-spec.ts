@@ -178,14 +178,15 @@ describe('Motor de IA por CLI (e2e)', () => {
       },
     );
 
-    it('vence: pendiente > 3 min y en_proceso > 5 min; no antes', async () => {
+    it('vence: pendiente > 3 min y en_proceso > 8 min; no antes', async () => {
       const expired = 'El motor de IA no respondió. Revisa que el worker esté encendido.';
       const a = await enqueueMessage();
       job(a).created_at = ago(3 * 60_000 + 1000);
       const b = await enqueueMessage();
-      Object.assign(job(b), { status: 'en_proceso', created_at: ago(10 * 60_000), started_at: ago(5 * 60_000 + 1000) });
+      Object.assign(job(b), { status: 'en_proceso', created_at: ago(10 * 60_000), started_at: ago(8 * 60_000 + 1000) });
       const c = await enqueueMessage();
-      Object.assign(job(c), { status: 'en_proceso', created_at: ago(10 * 60_000), started_at: ago(60_000) });
+      // 7 min en proceso (búsqueda larga con varios motores): todavía no vence.
+      Object.assign(job(c), { status: 'en_proceso', created_at: ago(10 * 60_000), started_at: ago(7 * 60_000) });
       const d = await enqueueMessage();
       job(d).created_at = ago(2 * 60_000);
 

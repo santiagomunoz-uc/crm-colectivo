@@ -69,8 +69,8 @@ export class ApiError extends Error {
 
 /** Sondeo de trabajos del motor CLI */
 export const AI_JOB_POLL_MS = 2_000;
-/** Tope en el navegador (la API vence pendientes a los 3 min y en proceso a los 5 min) */
-export const AI_JOB_CLIENT_TIMEOUT_MS = 6 * 60_000;
+/** Tope en el navegador: la API vence pendientes a los 3 min y en proceso a los 8 min (3 + 8 = 11); 12 min deja margen */
+export const AI_JOB_CLIENT_TIMEOUT_MS = 12 * 60_000;
 export const AI_JOB_EXPIRED_TEXT = "El motor de IA no respondió. Revisa que el worker esté encendido.";
 export const AI_JOB_UNREADABLE_TEXT = "La IA devolvió una respuesta que no se pudo leer; intenta de nuevo";
 export const AI_JOB_CLIENT_TIMEOUT_TEXT = "La IA tardó demasiado en responder. Intenta de nuevo.";

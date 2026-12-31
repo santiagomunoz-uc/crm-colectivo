@@ -251,7 +251,7 @@ Selección: `AI_ENGINE=cli|api` en la API; sin `AI_ENGINE` → `api` si hay `ANT
    **posprocesado por la API** con la misma forma que la respuesta síncrona (`mensaje` → forma de `/api/ai/message`;
    `busqueda` → forma de `/api/prospecting/search`, con `duplicate`/`conflict_hint` calculados al leer). Si el JSON crudo no sirve →
    `status='error'`, `error: "La IA devolvió una respuesta que no se pudo leer; intenta de nuevo"`.
-   Un trabajo `pendiente` por más de **3 min** o `en_proceso` por más de **5 min** se marca `vencido` al leerlo:
+   Un trabajo `pendiente` por más de **3 min** o `en_proceso` por más de **8 min** se marca `vencido` al leerlo:
    `error: "El motor de IA no respondió. Revisa que el worker esté encendido."`.
 4. `GET /api/ai/engine` → `{ engine: 'api'|'cli', online: boolean, workers: [{ id, engine, host, last_seen_at }] }`;
    `online` = algún worker visto hace < 60 s (con `api` siempre `true` si hay clave). `workers[].engine` = preajuste del worker o,
@@ -264,6 +264,16 @@ extrae el **último objeto JSON válido** del texto (o del campo `result` si el 
 
 **Worker** (`apps/worker`, Node + TypeScript, se corre con `npm run worker` en el PC; lee `../api/.env` para `SUPABASE_URL` y
 `SUPABASE_SERVICE_ROLE_KEY`, y su propio `.env` para el motor):
+- `AI_CLI=auto` (**por defecto**, también si está vacío): detecta sin red los motores del PC (claude; opencode CLI o, si no, la app
+  OpenCode Desktop, arrancada al primer uso; gemini solo con `GEMINI_API_KEY`/`GOOGLE_CLOUD_PROJECT`/`GOOGLE_CLOUD_PROJECT_ID`;
+  antigravity si está instalada, y se salta en el trabajo si la app está cerrada) y los prueba en el orden de `AI_CLI_ORDEN_BUSQUEDA` /
+  `AI_CLI_ORDEN_MENSAJE` (listas por comas; def. `claude,opencode,gemini,antigravity`), pasando al siguiente ante error (mismas clases
+  que el respaldo), nunca después de "Worker detenido". Cada motor con sus argumentos por defecto. Varios errores → resumen
+  `motor: error · motor: error` (≤ 300 caracteres). Latido `engine` = los motores en uso en orden (p. ej. `claude+opencode-app+antigravity`).
+  `AI_CLI_RESPALDO` con `auto` → error al arrancar.
+- **Tiempo por trabajo** (todos los modos): total **7 min** búsqueda / **3 min** mensaje sumando intentos; cada intento usa
+  min(su tiempo: búsqueda 300 s, mensaje 120 s; lo que queda); Antigravity en búsqueda usa todo lo que queda; con < 5 s no se empieza
+  otro. La web espera hasta 12 min (3 pendiente + 8 en proceso + margen).
 - `AI_CLI=claude|antigravity|gemini|opencode|opencode-app|opencode-server|custom` (gemini: `AI_GEMINI_MODEL` opcional; solo herramientas web en búsqueda, ninguna en mensajes), `AI_CLI_COMMAND` (solo `custom`; el prompt llega por stdin), `WORKER_ID` (def. nombre del equipo).
 - `AI_CLI_RESPALDO=claude|gemini|opencode|antigravity` (opcional, distinto de `AI_CLI`; otro valor → error al arrancar): si el principal falla
   (no encontrado, código ≠ 0, tiempo agotado, salida ilegible o > 2 MB) y no es "Worker detenido", el trabajo se reintenta **una vez**
@@ -283,7 +293,7 @@ extrae el **último objeto JSON válido** del texto (o del campo `result` si el 
   (`WebSearch`, `WebFetch`) y **ninguna** para mensajes; nunca Bash/Edit/Write ni MCP. Preajuste `opencode`: `opencode run` con
   el prompt por stdin. Ambos se pueden ajustar con `AI_CLI_ARGS_MENSAJE` / `AI_CLI_ARGS_BUSQUEDA`.
 - Cada ejecución en una carpeta temporal vacía, sin heredar variables con secretos (no pasa `SUPABASE_*` al CLI), con tiempo máximo
-  (mensaje 120 s, búsqueda 300 s), un trabajo a la vez, latido en `ai_workers` cada 20 s, sondeo cada 3 s.
+  (por intento mensaje 120 s, búsqueda 300 s; total por trabajo 3 / 7 min), un trabajo a la vez, latido en `ai_workers` cada 20 s, sondeo cada 3 s.
 - El CLI usa la cuenta con la que esté iniciado en ese PC: debe ser una cuenta **personal o del colectivo**, nunca una de trabajo.
 
 ## Notificaciones (migración `0006_notifications.sql`)

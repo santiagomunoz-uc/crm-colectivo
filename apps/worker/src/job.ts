@@ -1,7 +1,8 @@
 /** Ejecuta un trabajo de `ai_jobs` con el CLI y devuelve lo que hay que guardar. */
 import { AntigravityHub, antigravityHome, runAntigravity, StepRow } from './antigravity';
 import { buildChildEnv } from './child-env';
-import { backupConfig, isHttpPreset, JobKind, WorkerConfig } from './config';
+import { backupConfig, CliPreset, isHttpPreset, JOB_BUDGET_MS, JobKind, WorkerConfig } from './config';
+import { attemptTimeout, Engine } from './engines';
 import { parseCliOutput } from './extract';
 import { OpencodeClient, OpencodeRun, runOpencode, RunOpencodeOptions } from './opencode';
 import { buildInvocation } from './presets';
@@ -31,6 +32,11 @@ export interface JobDeps {
   /** Preajustes HTTP de OpenCode: cliente del servidor (espera a que esté listo). */
   opencode?: () => Promise<OpencodeClient>;
   runOpencode?: (opts: RunOpencodeOptions) => Promise<OpencodeRun>;
+  /** Modo automático: motores a probar, en orden, para cada tipo de trabajo. Sin esto: principal y respaldo. */
+  chain?: (kind: JobKind) => Engine[];
+  /** Solo pruebas: reloj y tiempo total por tipo de trabajo. */
+  now?: () => number;
+  budgetMs?: Partial<Record<JobKind, number>>;
   /** Solo pruebas: sondeo y lectura de la conversación de Antigravity. */
   antigravityPollMs?: number;
   antigravityReadSteps?: (dbPath: string) => StepRow[] | null;
@@ -51,6 +57,19 @@ export function sanitize(text: string, secrets: string[] = [], max = 300): strin
 
 export const STOPPED = 'Worker detenido';
 
+/** Motores de un trabajo: los del modo automático (`chain`) o el principal y su respaldo. */
+export function defaultChain(deps: JobDeps): Engine[] {
+  const { config } = deps;
+  if (config.cli === 'auto') return [];
+  const chain: Engine[] = [{ preset: config.cli, config, resolve: deps.resolve, opencode: deps.opencode, target: '' }];
+  const backup = backupConfig(config);
+  if (backup && deps.resolveBackup) chain.push({ preset: backup.cli as CliPreset, config: backup, resolve: deps.resolveBackup, target: '' });
+  return chain;
+}
+
+/** Menos de esto restante: no se empieza otro intento. */
+export const MIN_ATTEMPT_MS = 5_000;
+
 export async function executeJob(job: ClaimedJob, deps: JobDeps): Promise<JobOutcome> {
   const system = job.input?.system;
   const user = job.input?.user;
@@ -59,20 +78,33 @@ export async function executeJob(job: ClaimedJob, deps: JobDeps): Promise<JobOut
     return { status: 'error', error: 'Trabajo sin prompt', engine };
   }
   if (job.kind !== 'mensaje' && job.kind !== 'busqueda') return { status: 'error', error: 'Tipo de trabajo desconocido', engine };
+  const kind = job.kind;
 
-  const primary = await runWith(deps.config, deps.resolve, job.kind, system, user, deps);
-  if (primary.status === 'listo' || primary.error === STOPPED || deps.signal?.aborted) return primary;
+  const chain = deps.chain ? deps.chain(kind) : defaultChain(deps);
+  if (!chain.length) return { status: 'error', error: 'No hay ningún motor de IA disponible en este PC', engine };
 
-  const backup = backupConfig(deps.config);
-  if (!backup || !deps.resolveBackup) return primary;
-  const second = await runWith(backup, deps.resolveBackup, job.kind, system, user, deps);
-  if (second.status === 'listo' || second.error === STOPPED) return second;
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const budget = deps.budgetMs?.[kind] ?? JOB_BUDGET_MS[kind];
+  const failures: { engine: string; error: string }[] = [];
+  for (const e of chain) {
+    if (deps.signal?.aborted) return { status: 'error', error: STOPPED, engine: e.preset };
+    const remaining = budget - (now() - started);
+    if (remaining < MIN_ATTEMPT_MS) break;
+    const timeout = attemptTimeout(e, kind, remaining);
+    const config = { ...e.config, timeouts: { ...e.config.timeouts, [kind]: timeout } };
+    const out = await runWith(config, e.resolve, kind, system, user, { ...deps, opencode: e.opencode ?? deps.opencode });
+    if (out.status === 'listo' || out.error === STOPPED || deps.signal?.aborted) return out;
+    failures.push({ engine: e.preset, error: out.error });
+  }
+  if (!failures.length) return { status: 'error', error: 'Se acabó el tiempo del trabajo antes de probar un motor', engine };
+  const last = failures[failures.length - 1].engine;
+  if (failures.length === 1) return { status: 'error', error: failures[0].error, engine: last };
   const secrets = [deps.config.supabaseKey, deps.config.supabaseUrl, deps.config.opencodePassword ?? ''];
-  return {
-    status: 'error',
-    engine: backup.cli,
-    error: sanitize(`${deps.config.cli}: ${sanitize(primary.error, secrets, 140)} · respaldo ${backup.cli}: ${sanitize(second.error, secrets, 140)}`, secrets),
-  };
+  // Cada parte recortada para que el resumen quepa en 300 caracteres.
+  const each = Math.max(40, Math.floor(280 / failures.length) - failures[0].engine.length - 4);
+  const summary = failures.map((f) => `${f.engine}: ${sanitize(f.error, secrets, each)}`).join(' · ');
+  return { status: 'error', error: sanitize(summary, secrets), engine: last };
 }
 
 /** Ejecuta el trabajo con un preajuste concreto (principal o respaldo). */

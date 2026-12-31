@@ -50,7 +50,7 @@ describe('configuración del respaldo', () => {
   it('nombre del motor en el latido', () => {
     expect(engineName(cfg(), true)).toBe('claude+gemini');
     expect(engineName(cfg(), false)).toBe('claude');
-    expect(engineName(loadConfig(base), true)).toBe('claude');
+    expect(engineName(loadConfig({ ...base, AI_CLI: 'claude' }), true)).toBe('claude');
   });
 });
 
@@ -96,7 +96,7 @@ describe('executeJob con respaldo', () => {
     expect(out.status).toBe('error');
     if (out.status !== 'error') return;
     expect(out.engine).toBe('gemini');
-    expect(out.error).toMatch(/^claude: El CLI de IA terminó con error \(código 2\).* · respaldo gemini: El CLI de IA tardó más de 120 s$/);
+    expect(out.error).toMatch(/^claude: El CLI de IA terminó con error \(código 2\).* · gemini: El CLI de IA tardó más de 120 s$/);
     expect(out.error).not.toContain('clave-super-secreta');
     expect(out.error.length).toBeLessThanOrEqual(300);
   });
@@ -107,10 +107,10 @@ describe('executeJob con respaldo', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('señal abortada tras un error → no se usa el respaldo', async () => {
+  it('señal abortada durante el primer intento → no se usa el respaldo', async () => {
     const ctrl = new AbortController();
-    ctrl.abort();
-    const { d, run } = deps([res({ code: 1 })], { signal: ctrl.signal });
+    const { d, run } = deps([], { signal: ctrl.signal });
+    run.mockImplementationOnce(async () => (ctrl.abort(), res({ code: 1 })));
     expect((await executeJob(job, d)).status).toBe('error');
     expect(run).toHaveBeenCalledTimes(1);
   });

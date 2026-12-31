@@ -21,6 +21,8 @@ export interface WorkerOptions extends Omit<JobDeps, 'signal'> {
   heartbeatMs?: number;
   pollMs?: number;
   execute?: (job: ClaimedJob, deps: JobDeps) => Promise<JobOutcome>;
+  /** Motor que informa el latido (modo automático: los detectados, p. ej. "claude+antigravity"). */
+  engineLabel?: string;
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -45,9 +47,9 @@ export class Worker {
     return this.stopCtrl.signal.aborted;
   }
 
-  /** Motor que se informa: el preajuste y, si hay respaldo activo, "principal+respaldo". */
+  /** Motor que se informa: el preajuste y, si hay respaldo activo, "principal+respaldo"; en automático, los detectados. */
   get engine(): string {
-    return engineName(this.opts.config, !!this.opts.resolveBackup);
+    return this.opts.engineLabel ?? engineName(this.opts.config, !!this.opts.resolveBackup);
   }
 
   async heartbeat(): Promise<void> {
@@ -90,8 +92,8 @@ export class Worker {
     }
     if (this.stopping && outcome.status === 'error') outcome = { status: 'error', error: 'Worker detenido', engine: outcome.engine };
     await this.save(job.id, outcome);
-    const via = outcome.engine && outcome.engine !== this.opts.config.cli ? ` con ${outcome.engine} (respaldo)` : '';
-    this.log.info(`Trabajo ${job.id}: ${outcome.status}${via}${outcome.status === 'error' ? ` (${outcome.error})` : ''}`);
+    const via = outcome.engine ? ` · motor ${outcome.engine}` : '';
+    this.log.info(`Trabajo ${job.id} (${job.kind}): ${outcome.status}${via}${outcome.status === 'error' ? ` (${outcome.error})` : ''}`);
     return true;
   }
 

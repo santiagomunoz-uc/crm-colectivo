@@ -464,7 +464,7 @@ describe("Buscar: motor CLI (trabajo en cola)", () => {
     expect(live).toHaveTextContent("En cola: esperando al worker…");
     expect(screen.getByText("Esperando a que el worker del colectivo tome la búsqueda.")).toBeInTheDocument();
     act(() => onStatus("en_proceso"));
-    expect(live).toHaveTextContent("Buscando en internet… puede tardar hasta 5 minutos");
+    expect(live).toHaveTextContent("Buscando en internet… puede tardar hasta 7 minutos");
     expect(screen.getByText(/el trabajo puede terminar en el worker y la búsqueda igual cuenta para el límite de hoy/)).toBeInTheDocument();
     act(() => resolve(response()));
     expect(await screen.findByText("4 prospectos encontrados")).toBeInTheDocument();

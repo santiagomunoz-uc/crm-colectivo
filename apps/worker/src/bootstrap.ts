@@ -2,7 +2,8 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildChildEnv } from './child-env';
-import { loadConfig, WorkerConfig, usesSystemClaudeProfile } from './config';
+import { backupConfig, CliPreset, engineName, JobKind, loadConfig, presetConfig, WorkerConfig, usesSystemClaudeProfile } from './config';
+import { chainFor, detectEngines, Detection, Engine, enginesLabel } from './engines';
 import { loadEnvFiles } from './env-file';
 import { detectOpencodeApp, OpencodeApp, OpencodeAppServer, OpencodeClient } from './opencode';
 import { resolveCli, ResolvedCommand } from './resolve';
@@ -34,6 +35,21 @@ export interface Boot {
   resolveBackup: ((command: string) => ResolvedCommand) | null;
   /** Motor HTTP de OpenCode (arranca la app o se conecta al servidor); null si no aplica. */
   opencode: (log?: { info(m: string): void; error(m: string): void }) => OpencodeEngine | null;
+  /** `AI_CLI=auto`: motores detectados y los que no; null con AI_CLI fijo. */
+  detection: Detection | null;
+  /** Motores listos para el worker y `npm run check` (con AI_CLI fijo: principal y respaldo). */
+  engineSet: (log?: { info(m: string): void; error(m: string): void }) => EngineSet;
+}
+
+export interface EngineSet {
+  /** Todos los motores, en orden de detección. */
+  all: Engine[];
+  chain: (kind: JobKind) => Engine[];
+  /** Para el latido, p. ej. "claude+opencode-app+antigravity". */
+  label: string;
+  /** Motor HTTP de OpenCode del principal (AI_CLI fijo), para comprobarlo al arrancar. */
+  primaryHttp: OpencodeEngine | null;
+  stop: () => Promise<void>;
 }
 
 export function boot(opts: { requireDb: boolean }): Boot {
@@ -50,7 +66,30 @@ export function boot(opts: { requireDb: boolean }): Boot {
   let cli: ResolvedCommand | null = null;
   let opencodeApp: OpencodeApp | null = null;
   let target: string;
-  if (config.cli === 'opencode-app') {
+  let detection: Detection | null = null;
+  // Servidor de OpenCode Desktop del modo automático: se crea y arranca al primer trabajo que lo use.
+  let autoServer: OpencodeAppServer | null = null;
+  let autoLog: { info(m: string): void; error(m: string): void } | undefined;
+  if (config.cli === 'auto') {
+    target = 'automático';
+    detection = detectEngines(config, sourceEnv, {
+      resolveCli: (p: CliPreset) => resolveCli(p, p, null, { env: sourceEnv }),
+      detectOpencodeApp: () => detectOpencodeApp(sourceEnv, config.opencodeAppDir).exe,
+      opencodeAppClient: () => () => {
+        if (!autoServer) {
+          const app = detectOpencodeApp(sourceEnv, config.opencodeAppDir);
+          autoServer = new OpencodeAppServer({
+            exe: app.exe,
+            asar: app.asar,
+            launchScript: OPENCODE_LAUNCH_SCRIPT,
+            env: buildChildEnv(sourceEnv, presetConfig(config, 'opencode-app')),
+            log: autoLog,
+          });
+        }
+        return autoServer.client();
+      },
+    });
+  } else if (config.cli === 'opencode-app') {
     opencodeApp = detectOpencodeApp(sourceEnv, config.opencodeAppDir);
     target = opencodeApp.exe;
   } else if (config.cli === 'opencode-server') {
@@ -71,7 +110,8 @@ export function boot(opts: { requireDb: boolean }): Boot {
       backupWarning = `Aviso: no se encontró el CLI de respaldo ${config.cliBackup} (${why}); el worker sigue sin respaldo.`;
     }
   }
-  const usesClaude = config.cli === 'claude' || (config.cliBackup === 'claude' && !!backupCli);
+  const usesClaude =
+    config.cli === 'claude' || (config.cliBackup === 'claude' && !!backupCli) || !!detection?.engines.some((e) => e.preset === 'claude');
   if (usesClaude && !usesSystemClaudeProfile(config.claudeConfigDir)) mkdirSync(config.claudeConfigDir, { recursive: true });
 
   const resolver = () => {
@@ -104,7 +144,37 @@ export function boot(opts: { requireDb: boolean }): Boot {
   };
 
   const resolveBackup = backupCli ? () => backupCli! : null;
-  return { config, sourceEnv, cli, opencodeApp, target, version, resolve: resolver, backupCli, backupWarning, resolveBackup, opencode };
+
+  const engineSet = (log?: { info(m: string): void; error(m: string): void }): EngineSet => {
+    if (detection) {
+      autoLog = log;
+      const chains = { busqueda: chainFor(detection.engines, config.orders.busqueda), mensaje: chainFor(detection.engines, config.orders.mensaje) };
+      return {
+        all: detection.engines,
+        chain: (kind) => chains[kind],
+        label: enginesLabel([chains.mensaje, chains.busqueda]) || 'ninguno',
+        primaryHttp: null,
+        stop: async () => {
+          await autoServer?.stop();
+        },
+      };
+    }
+    const http = opencode(log);
+    const all: Engine[] = [{ preset: config.cli as CliPreset, config, resolve: resolver, opencode: http?.client, target }];
+    const backup = backupConfig(config);
+    if (backup && backupCli) all.push({ preset: backup.cli as CliPreset, config: backup, resolve: () => backupCli!, target: backupCli.path });
+    return {
+      all,
+      chain: () => all,
+      label: engineName(config, !!backupCli),
+      primaryHttp: http,
+      stop: async () => {
+        await http?.stop();
+      },
+    };
+  };
+
+  return { config, sourceEnv, cli, opencodeApp, target, version, resolve: resolver, backupCli, backupWarning, resolveBackup, opencode, detection, engineSet };
 }
 
 /** Sale con un mensaje en español (sin trazas ni valores de variables). */

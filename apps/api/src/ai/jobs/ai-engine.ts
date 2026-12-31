@@ -27,7 +27,8 @@ export function isEnqueued(v: unknown): v is EnqueuedJob {
 }
 
 export const PENDING_TIMEOUT_MS = 3 * 60_000;
-export const RUNNING_TIMEOUT_MS = 5 * 60_000;
+/** En proceso: el worker se da hasta 7 min en búsquedas (varios motores seguidos); 8 min deja margen. */
+export const RUNNING_TIMEOUT_MS = 8 * 60_000;
 export const WORKER_ONLINE_MS = 60_000;
 
 export const AI_JOB_MESSAGES = {

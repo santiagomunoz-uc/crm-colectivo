@@ -17,22 +17,32 @@ async function main() {
     fail(e);
   }
   const { config } = b;
-  console.log(`[worker] ${config.workerId} · motor ${config.cli} · ${b.cli ? 'ejecutable' : 'servidor'} ${b.target}`);
-  if (config.cli === 'claude') console.log(`[worker] Claude Code usa ${config.claudeConfigDir.toLowerCase() === 'sistema' ? 'la sesión normal de Claude Code del PC' : 'la carpeta de sesión ' + config.claudeConfigDir}`);
-
-  if (b.backupCli) console.log(`[worker] respaldo ${config.cliBackup} · ejecutable ${b.backupCli.path} (se usa si el principal falla)`);
-  if (b.backupWarning) console.warn(`[worker] ${b.backupWarning}`);
-
-  if (config.cli === 'antigravity' || (config.cliBackup === 'antigravity' && b.backupCli)) {
+  const set = b.engineSet(log);
+  if (b.detection) {
+    console.log(`[worker] ${config.workerId} · motor automático`);
+    for (const e of set.all) console.log(`[worker]   detectado ${e.preset} · ${e.target}`);
+    for (const s of b.detection.skipped) console.log(`[worker]   sin usar: ${s}`);
+    console.log(`[worker] orden búsqueda: ${set.chain('busqueda').map((e) => e.preset).join(' → ') || 'ninguno'}`);
+    console.log(`[worker] orden mensaje: ${set.chain('mensaje').map((e) => e.preset).join(' → ') || 'ninguno'}`);
+    if (!set.all.length) console.warn('[worker] Aviso: no se detectó ningún motor de IA; los trabajos quedarán en error. Revisa el README.');
+  } else {
+    console.log(`[worker] ${config.workerId} · motor ${config.cli} · ${b.cli ? 'ejecutable' : 'servidor'} ${b.target}`);
+    if (b.backupCli) console.log(`[worker] respaldo ${config.cliBackup} · ejecutable ${b.backupCli.path} (se usa si el principal falla)`);
+    if (b.backupWarning) console.warn(`[worker] ${b.backupWarning}`);
+  }
+  if (set.all.some((e) => e.preset === 'claude')) {
+    console.log(`[worker] Claude Code usa ${config.claudeConfigDir.toLowerCase() === 'sistema' ? 'la sesión normal de Claude Code del PC' : 'la carpeta de sesión ' + config.claudeConfigDir}`);
+  }
+  if (set.all.some((e) => e.preset === 'antigravity')) {
     console.warn('[worker] Antigravity: deja la app abierta. Sus herramientas no se pueden limitar (puede ejecutar comandos en este PC).');
   }
 
-  const opencode = b.opencode(log);
-  if (opencode) {
+  // Con AI_CLI fijo de OpenCode por HTTP se comprueba al arrancar; en automático la app se arranca al primer trabajo.
+  if (set.primaryHttp) {
     try {
-      await opencode.client();
+      await set.primaryHttp.client();
     } catch (e) {
-      await opencode.stop();
+      await set.stop();
       fail(e);
     }
   }
@@ -46,7 +56,9 @@ async function main() {
     sourceEnv: b.sourceEnv,
     resolve: b.resolve,
     resolveBackup: b.resolveBackup,
-    opencode: opencode?.client,
+    opencode: set.primaryHttp?.client,
+    chain: set.chain,
+    engineLabel: set.label,
     version: b.version,
     log,
   });
@@ -58,13 +70,13 @@ async function main() {
     console.log('[worker] Deteniendo…');
     void worker
       .stop()
-      .then(() => opencode?.stop())
+      .then(() => set.stop())
       .finally(() => process.exit(0));
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
 
-  console.log('[worker] En línea. Deja esta ventana abierta durante la jornada (Ctrl+C para salir).');
+  console.log(`[worker] En línea (motor ${set.label}). Deja esta ventana abierta durante la jornada (Ctrl+C para salir).`);
   void worker.start();
 }
 

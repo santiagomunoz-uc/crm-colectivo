@@ -11,11 +11,40 @@ export type CliPreset = (typeof CLI_PRESETS)[number];
 export const BACKUP_PRESETS = ['claude', 'gemini', 'opencode', 'antigravity'] as const;
 export type BackupPreset = (typeof BACKUP_PRESETS)[number];
 export type JobKind = 'mensaje' | 'busqueda';
+/** `AI_CLI=auto` (por defecto): el worker detecta los motores del PC y los prueba en orden por tipo de trabajo. */
+export type CliSetting = CliPreset | 'auto';
+/** Motores que puede usar el modo automático. En los órdenes, `opencode` vale por el CLI o por la app de escritorio. */
+export const AUTO_PRESETS = ['claude', 'opencode', 'opencode-app', 'gemini', 'antigravity'] as const;
+export type AutoPreset = (typeof AUTO_PRESETS)[number];
+/** Primero los que se pueden limitar a herramientas web; Antigravity al final (no se puede limitar y es lento). */
+export const DEFAULT_ORDER: Record<JobKind, AutoPreset[]> = {
+  busqueda: ['claude', 'opencode', 'gemini', 'antigravity'],
+  mensaje: ['claude', 'opencode', 'gemini', 'antigravity'],
+};
+/** Tiempo total de un trabajo sumando todos los intentos (la API lo vence a los 8 min en proceso). */
+export const JOB_BUDGET_MS: Record<JobKind, number> = { mensaje: 3 * 60_000, busqueda: 7 * 60_000 };
+
+/** Lista separada por comas → orden validado (sin repetidos). */
+export function parseOrder(raw: string | undefined, name: string, fallback: AutoPreset[]): AutoPreset[] {
+  const t = (raw ?? '').trim();
+  if (!t) return [...fallback];
+  const out: AutoPreset[] = [];
+  for (const part of t.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+    if (!(AUTO_PRESETS as readonly string[]).includes(part)) {
+      throw new Error(`${name} solo acepta claude, opencode, opencode-app, gemini y antigravity separados por coma (llegó "${part}").`);
+    }
+    if (!out.includes(part as AutoPreset)) out.push(part as AutoPreset);
+  }
+  if (!out.length) throw new Error(`${name} está vacío.`);
+  return out;
+}
 
 export interface WorkerConfig {
   supabaseUrl: string;
   supabaseKey: string;
-  cli: CliPreset;
+  cli: CliSetting;
+  /** Orden de motores por tipo de trabajo en modo automático (`AI_CLI_ORDEN_BUSQUEDA` / `AI_CLI_ORDEN_MENSAJE`). */
+  orders: Record<JobKind, AutoPreset[]>;
   /** CLI de respaldo (`AI_CLI_RESPALDO`): se usa una vez si el principal falla; null = sin respaldo. */
   cliBackup: BackupPreset | null;
   /** Ruta absoluta al ejecutable (`AI_CLI_PATH`); vacío = buscarlo. */
@@ -70,9 +99,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { require
   if ((opts.requireDb ?? true) && (!supabaseUrl || !supabaseKey)) {
     throw new Error('Faltan SUPABASE_URL y/o SUPABASE_SERVICE_ROLE_KEY (se leen de apps/api/.env).');
   }
-  const cli = (blank(env.AI_CLI) ?? 'claude').toLowerCase();
-  if (!(CLI_PRESETS as readonly string[]).includes(cli)) {
-    throw new Error(`AI_CLI debe ser claude, gemini, opencode, antigravity, opencode-app, opencode-server o custom (llegó "${cli}").`);
+  const cli = (blank(env.AI_CLI) ?? 'auto').toLowerCase();
+  if (cli !== 'auto' && !(CLI_PRESETS as readonly string[]).includes(cli)) {
+    throw new Error(`AI_CLI debe ser auto, claude, gemini, opencode, antigravity, opencode-app, opencode-server o custom (llegó "${cli}").`);
   }
   const opencodeUrl = blank(env.AI_OPENCODE_URL);
   if (cli === 'opencode-server' && !opencodeUrl) throw new Error('Con AI_CLI=opencode-server hay que definir AI_OPENCODE_URL (p. ej. http://127.0.0.1:4096).');
@@ -84,6 +113,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { require
     throw new Error(`AI_CLI_RESPALDO debe ser claude, gemini, opencode o antigravity (llegó "${backup}").`);
   }
   if (backup && backup === cli) throw new Error(`AI_CLI_RESPALDO debe ser distinto de AI_CLI (ambos son "${cli}").`);
+  if (backup && cli === 'auto') {
+    throw new Error('AI_CLI_RESPALDO solo aplica con un AI_CLI fijo; con AI_CLI=auto usa AI_CLI_ORDEN_BUSQUEDA / AI_CLI_ORDEN_MENSAJE.');
+  }
+  const orders = {
+    busqueda: parseOrder(env.AI_CLI_ORDEN_BUSQUEDA, 'AI_CLI_ORDEN_BUSQUEDA', DEFAULT_ORDER.busqueda),
+    mensaje: parseOrder(env.AI_CLI_ORDEN_MENSAJE, 'AI_CLI_ORDEN_MENSAJE', DEFAULT_ORDER.mensaje),
+  };
   const antigravityModel = blank(env.AI_ANTIGRAVITY_MODEL) ?? 'flash';
   if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(antigravityModel)) {
     throw new Error('AI_ANTIGRAVITY_MODEL debe ser flash_lite, flash, pro o un id de modelo (letras, números, _ . : -).');
@@ -91,7 +127,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { require
   return {
     supabaseUrl,
     supabaseKey,
-    cli: cli as CliPreset,
+    cli: cli as CliSetting,
+    orders,
     cliBackup: backup as BackupPreset | null,
     cliPath: blank(env.AI_CLI_PATH),
     command,
@@ -118,16 +155,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { require
  * `--append-system-prompt` solo si es Claude Code. null si no hay respaldo.
  */
 export function backupConfig(config: WorkerConfig): WorkerConfig | null {
-  if (!config.cliBackup) return null;
+  return config.cliBackup ? presetConfig(config, config.cliBackup) : null;
+}
+
+/** Configuración de un preajuste con sus argumentos por defecto (respaldo y modo automático). */
+export function presetConfig(config: WorkerConfig, preset: CliPreset): WorkerConfig {
   return {
     ...config,
-    cli: config.cliBackup,
+    cli: preset,
     cliBackup: null,
     cliPath: null,
     command: null,
     argsMensaje: null,
     argsBusqueda: null,
-    systemMode: config.cliBackup === 'claude' ? 'flag' : 'stdin',
+    systemMode: preset === 'claude' ? 'flag' : 'stdin',
   };
 }
 

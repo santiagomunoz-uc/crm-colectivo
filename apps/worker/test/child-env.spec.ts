@@ -8,7 +8,7 @@ const source = {
   OPENCODE_CONFIG: 'oc', GITHUB_TOKEN: 'gh', DATABASE_URL: 'pg', MI_VAR: 'm',
 };
 const cfg = (env: Record<string, string> = {}) =>
-  loadConfig({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'k', USERPROFILE: 'C:\\Users\\u', ...env });
+  loadConfig({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'k', USERPROFILE: 'C:\\Users\\u', AI_CLI: 'claude', ...env });
 
 describe('entorno del CLI', () => {
   it('claude: lista permitida, sin SUPABASE_*, sin ANTHROPIC_* y CLAUDE_CONFIG_DIR propio siempre', () => {

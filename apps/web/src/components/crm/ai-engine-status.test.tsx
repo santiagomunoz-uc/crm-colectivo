@@ -46,6 +46,7 @@ describe("<AiEngineStatus />", () => {
     expect(engineLabel("gemini")).toBe("Gemini CLI");
     expect(engineLabel("antigravity")).toBe("Antigravity");
     expect(engineLabel("claude+antigravity")).toBe("Claude Code + Antigravity");
+    expect(engineLabel("claude+opencode-app+antigravity")).toBe("Claude Code + OpenCode + Antigravity");
     expect(engineLabel("claude+gemini")).toBe("Claude Code + Gemini CLI");
     expect(engineLabel("gemini+opencode")).toBe("Gemini CLI + opencode");
     expect(engineLabel(null)).toBe("CLI de IA");

@@ -8,6 +8,7 @@ Se elige el motor con `AI_CLI` en `apps/worker/.env`:
 
 | `AI_CLI` | Qué usa |
 |---|---|
+| `auto` (**por defecto**, o vacío) | Detecta los motores del PC y elige por tipo de trabajo (ver abajo) |
 | `claude` | Claude Code (CLI), una ejecución por trabajo |
 | `antigravity` | **La app Antigravity** abierta (cuenta personal de Google), una conversación por trabajo |
 | `gemini` | Gemini CLI con `GEMINI_API_KEY` o una cuenta de Google Cloud / empresa (no con cuenta personal) |
@@ -15,6 +16,32 @@ Se elige el motor con `AI_CLI` en `apps/worker/.env`:
 | `opencode` | El CLI `opencode` (`npm i -g opencode-ai`) |
 | `opencode-server` | Un `opencode serve` que ya esté corriendo (URL + contraseña) |
 | `custom` | Cualquier otro CLI que lea el prompt por stdin |
+
+## 0. Modo automático (`AI_CLI=auto`)
+
+Al arrancar el worker detecta, **sin usar la red**, qué motores hay en el PC y lo muestra en la consola:
+
+| Motor | Se usa si… |
+|---|---|
+| `claude` | se encuentra Claude Code (PATH o rutas conocidas) |
+| `opencode` / `opencode-app` | el CLI `opencode` está en el PATH; si no, la app OpenCode Desktop está instalada (su servidor se arranca al primer trabajo y se apaga al salir) |
+| `gemini` | hay `GEMINI_API_KEY`, `GOOGLE_CLOUD_PROJECT` o `GOOGLE_CLOUD_PROJECT_ID` (la cuenta personal de Google ya no sirve) y está instalado |
+| `antigravity` | la app está instalada; si está **cerrada** cuando llega un trabajo, se salta y se pasa al siguiente |
+
+Cada trabajo prueba los motores detectados **en orden** y pasa al siguiente si uno falla (no está, error, tiempo agotado, respuesta
+ilegible o > 2 MB); nunca después de detener el worker. Orden por defecto, igual para búsqueda y mensaje:
+`claude, opencode, gemini, antigravity` (primero los que se pueden limitar a herramientas web; Antigravity al final porque no se
+puede limitar y es lento). Se cambia con `AI_CLI_ORDEN_BUSQUEDA` y `AI_CLI_ORDEN_MENSAJE` (listas por comas; un motor que no esté en
+la lista no se usa para ese tipo; `opencode` vale por el CLI o la app, `opencode-app` solo la app).
+
+**Tiempo**: un trabajo tiene en total **7 min** (búsqueda) o **3 min** (mensaje) sumando intentos; cada intento usa lo menor entre su
+tiempo propio (búsqueda 300 s, mensaje 120 s) y lo que queda. Antigravity en búsqueda puede usar todo lo que queda (una búsqueda real
+tardó ~5 min). La API vence un trabajo en proceso a los 8 min.
+
+En modo automático cada motor corre con **sus argumentos por defecto** (`AI_CLI_PATH` y `AI_CLI_ARGS_*` no se usan). El CRM muestra
+los motores detectados (p. ej. "Claude Code + OpenCode + Antigravity") y el log del worker dice cuál respondió cada trabajo.
+`npm run check` prueba todos los detectados y muestra una tabla. Con un `AI_CLI` fijo todo funciona como antes (y `AI_CLI_RESPALDO`
+es un orden de dos).
 
 ## 1. Requisitos
 
@@ -85,7 +112,8 @@ Cómo funciona (no es un CLI documentado; puede romperse con una actualización 
   "Abre Antigravity en este PC".
 - La respuesta no se imprime: el worker lee en **solo lectura** `%USERPROFILE%\.gemini\antigravity\conversations\<id>.db`
   (SQLite; necesita Node 22.5+) cada 1,5 s y toma el texto del último paso `PLANNER_RESPONSE` cuando la conversación terminó
-  (ningún paso en curso y el mismo resultado en dos lecturas seguidas), hasta 120 s (mensaje) o 300 s (búsqueda).
+  (ningún paso en curso y el mismo resultado en dos lecturas seguidas), hasta 120 s en mensajes y, en búsquedas, todo lo que le
+  quede al trabajo de sus 7 min (una búsqueda real con Antigravity tardó ~5 min).
 - Cada trabajo queda como una conversación más en la app.
 
 > **Riesgo aceptado**: `agentapi` no permite limitar herramientas. La conversación queda con `commandExecutionPolicy: eager`:

@@ -3,7 +3,7 @@ import { loadConfig } from '../src/config';
 import { buildInvocation, CLAUDE_ALWAYS_DENY, joinPrompt } from '../src/presets';
 
 const base = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k', USERPROFILE: 'C:\\Users\\u' };
-const cfg = (env: Record<string, string> = {}) => loadConfig({ ...base, ...env });
+const cfg = (env: Record<string, string> = {}) => loadConfig({ ...base, AI_CLI: 'claude', ...env });
 const argAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 
 describe('argumentos por preajuste', () => {
@@ -86,6 +86,8 @@ describe('configuración', () => {
       claudeConfigDir: 'D:\\otra', workerId: 'pc-sm', passAnthropicEnv: true,
     });
     expect(() => loadConfig({})).toThrow('SUPABASE_URL');
+    // Sin AI_CLI el modo es automático, con el orden por defecto.
+    expect(loadConfig({ ...base })).toMatchObject({ cli: 'auto', orders: { busqueda: ['claude', 'opencode', 'gemini', 'antigravity'] } });
     expect(() => cfg({ AI_CLI: 'gpt' })).toThrow('AI_CLI');
     expect(() => cfg({ AI_CLI: 'custom' })).toThrow('AI_CLI_COMMAND');
     expect(() => cfg({ AI_CLI: 'opencode-server' })).toThrow('AI_OPENCODE_URL');

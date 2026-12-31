@@ -400,10 +400,15 @@ describe("motor de IA por CLI: 202 → sondeo de /ai/jobs/:id", () => {
     await expect(p).resolves.toEqual(MSG);
   });
 
-  it("tope de 6 min en el navegador", async () => {
+  it("tope de 12 min en el navegador (después de que la API venza el trabajo)", async () => {
     fetchMock.mockResolvedValueOnce(queued).mockResolvedValue(job("en_proceso"));
     const p = client().generateMessage({ account_id: "a", step: "primer_contacto" }).catch((e) => e);
-    await jest.advanceTimersByTimeAsync(6 * 60_000 + 2_000);
+    let settled = false;
+    void p.then(() => (settled = true));
+    await jest.advanceTimersByTimeAsync(11 * 60_000);
+    // A los 11 min (3 pendiente + 8 en proceso) el navegador sigue esperando a la API.
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(60_000 + 2_000);
     const err = await p;
     expect(err).toBeInstanceOf(AiJobError);
     expect(err.message).toBe(AI_JOB_CLIENT_TIMEOUT_TEXT);

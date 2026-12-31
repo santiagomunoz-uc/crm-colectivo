@@ -16,7 +16,7 @@ export const BASE_ENV_ALLOWLIST = [
 const ANTHROPIC_RE = /^(ANTHROPIC_|CLAUDE_)/i;
 const FORBIDDEN_RE = /^SUPABASE_/i;
 /** Credenciales/ajustes propios de Gemini CLI (solo para AI_CLI=gemini). */
-const GEMINI_RE = /^(GEMINI_|GOOGLE_API_KEY$|GOOGLE_CLOUD_PROJECT$|GOOGLE_CLOUD_LOCATION$|GOOGLE_GENAI_USE_VERTEXAI$|GOOGLE_APPLICATION_CREDENTIALS$)/i;
+const GEMINI_RE = /^(GEMINI_|GOOGLE_API_KEY$|GOOGLE_CLOUD_PROJECT$|GOOGLE_CLOUD_PROJECT_ID$|GOOGLE_CLOUD_LOCATION$|GOOGLE_GENAI_USE_VERTEXAI$|GOOGLE_APPLICATION_CREDENTIALS$)/i;
 
 export function buildChildEnv(source: NodeJS.ProcessEnv, config: Pick<WorkerConfig, 'cli' | 'passAnthropicEnv' | 'envPass' | 'claudeConfigDir'>): NodeJS.ProcessEnv {
   const allow = new Set<string>([...BASE_ENV_ALLOWLIST, ...config.envPass.map((v) => v.toUpperCase())]);

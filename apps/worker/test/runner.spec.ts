@@ -31,7 +31,7 @@ describe('runner (CLI falso)', () => {
   });
 
   it('el CLI no recibe SUPABASE_* (entorno armado por buildChildEnv)', async () => {
-    const config = loadConfig({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' });
+    const config = loadConfig({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k', AI_CLI: 'claude' });
     const res = await run('env', { env: buildChildEnv({ ...process.env, SUPABASE_SERVICE_ROLE_KEY: 'secreto', ANTHROPIC_API_KEY: 'sk-x' }, config) });
     const childEnv = JSON.parse(res.stdout).env;
     expect(Object.keys(childEnv).filter((k) => /^(SUPABASE_|ANTHROPIC_)/i.test(k))).toEqual([]);

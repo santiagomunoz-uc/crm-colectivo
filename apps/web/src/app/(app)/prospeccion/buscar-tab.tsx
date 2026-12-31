@@ -48,7 +48,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ImportReviewTable, countResults, countsText, notifyBatchesChanged } from "./import-review";
 
-export const SEARCHING_TEXT = "Buscando en internet… puede tardar hasta 5 minutos";
+export const SEARCHING_TEXT = "Buscando en internet… puede tardar hasta 7 minutos";
 export const SEARCH_QUEUED_TEXT = "En cola: esperando al worker…";
 const FILE_NAME_MAX = 120;
 

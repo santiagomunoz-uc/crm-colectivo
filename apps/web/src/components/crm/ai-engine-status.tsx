@@ -13,7 +13,7 @@ const ENGINE_LABEL: Record<string, string> = {
   gemini: "Gemini CLI",
   antigravity: "Antigravity",
   opencode: "opencode",
-  "opencode-app": "OpenCode Desktop",
+  "opencode-app": "OpenCode",
   "opencode-server": "servidor de OpenCode",
   custom: "CLI personalizado",
   api: "Claude API",

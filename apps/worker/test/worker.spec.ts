@@ -122,6 +122,6 @@ describe('worker con CLI de respaldo', () => {
     const upd = db.calls.find((c) => c.op === 'update')!;
     expect(Object.keys(upd.payload).sort()).toEqual(['error', 'finished_at', 'result', 'status']);
     expect(upd.payload.result).toEqual({ body: 'x' });
-    expect(lines.join('\n')).toMatch(/Trabajo j1: listo con gemini \(respaldo\)/);
+    expect(lines.join('\n')).toMatch(/Trabajo j1 \(mensaje\): listo · motor gemini/);
   });
 });
